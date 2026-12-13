@@ -19,10 +19,14 @@ from app.catalog import compare_skills, list_catalog, resolve_role
 from app.database import get_db
 from app.errors import ApiError
 from app.models import AnonymousSession
+from app.mentor_service import clear_mentor_conversation, model_status, send_mentor_message
 from app.roadmaps import accept_roadmap, current_roadmap, edit_roadmap_step, generate_roadmap, roadmap_history, set_step_completion
 from app.schemas import (
     ApiErrorResponse,
     CatalogResponse,
+    MentorRequest,
+    MentorResponse,
+    MentorStatus,
     RoadmapCompletionRequest,
     RoadmapGenerateRequest,
     RoadmapPlan,
@@ -74,6 +78,7 @@ async def handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
         content={"error": {"code": exc.code, "message": exc.message, "details": exc.details}},
+        headers=exc.headers,
     )
 
 
@@ -273,6 +278,40 @@ def put_roadmap_completion(
     db: DBSession,
 ) -> dict[str, object]:
     return set_step_completion(db, session.id, plan_id, step_id, payload.completed)
+
+
+@app.get(
+    "/api/v1/mentor/status",
+    response_model=MentorStatus,
+    responses={401: {"model": ApiErrorResponse}},
+    tags=["Mentor"],
+    summary="Check whether the configured local mentor model is ready",
+)
+def get_mentor_status(_session: CurrentSession) -> MentorStatus:
+    return model_status()
+
+
+@app.post(
+    "/api/v1/mentor/messages",
+    response_model=MentorResponse,
+    responses={401: {"model": ApiErrorResponse}, 422: {"model": ApiErrorResponse}, 429: {"model": ApiErrorResponse}, 502: {"model": ApiErrorResponse}, 503: {"model": ApiErrorResponse}, 504: {"model": ApiErrorResponse}},
+    tags=["Mentor"],
+    summary="Send a bounded mentor message with learner-selected context",
+)
+def post_mentor_message(payload: MentorRequest, session: CurrentSession, db: DBSession) -> MentorResponse:
+    return send_mentor_message(db, session.id, payload)
+
+
+@app.delete(
+    "/api/v1/mentor/conversation",
+    response_model=StateDeleteResponse,
+    responses={401: {"model": ApiErrorResponse}},
+    tags=["Mentor"],
+    summary="Clear saved mentor conversation history",
+)
+def delete_mentor_conversation(session: CurrentSession, db: DBSession) -> StateDeleteResponse:
+    clear_mentor_conversation(db, session.id)
+    return StateDeleteResponse()
 
 
 @app.get(

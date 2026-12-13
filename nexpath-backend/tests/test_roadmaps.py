@@ -127,14 +127,13 @@ def test_prerequisite_steps_precede_dependent_skill_steps() -> None:
 
 def test_unavailable_local_model_uses_deterministic_fallback(monkeypatch) -> None:
     from app.roadmap_model import draft_step_text
+    from app.model_provider import ProviderStatus
 
-    monkeypatch.setenv("NEXPATH_ENABLE_LOCAL_MODEL", "1")
-    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama:11434")
+    class UnavailableProvider:
+        def health(self):
+            return ProviderStatus("ollama", "unavailable", True, False, "qwen3:4b-instruct-2507-q4_K_M", "not running")
 
-    def unavailable(*args, **kwargs):
-        raise OSError("model runtime is unavailable")
-
-    monkeypatch.setattr("app.roadmap_model.urlopen", unavailable)
+    monkeypatch.setattr("app.roadmap_model.get_model_provider", lambda: UnavailableProvider())
     assert draft_step_text([{
         "stepId": "learn:python", "title": "Learn Python", "objective": "Learn fundamentals.",
         "completionCriteria": "Explain fundamentals.", "skillIds": ["python"],

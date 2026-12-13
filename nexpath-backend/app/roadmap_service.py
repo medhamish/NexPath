@@ -174,7 +174,7 @@ def build_roadmap(
         for step, text in zip(steps, drafted, strict=True):
             step.update(text)
         generation_mode = "local_model"
-        model_id = os.getenv("NEXPATH_MODEL", "qwen3:4b")
+        model_id = os.getenv("NEXPATH_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
 
     for step in steps:
         step["resources"] = [RESOURCE_CATALOG[resource_id] for resource_id in step["resourceIds"]]

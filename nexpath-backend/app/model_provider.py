@@ -1,0 +1,150 @@
+"""Provider-neutral interface and bounded Ollama HTTP adapter."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import os
+from typing import Any, Protocol
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+
+
+class ModelProviderError(Exception):
+    def __init__(self, code: str, message: str, status_code: int = 503):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+@dataclass(frozen=True)
+class ProviderStatus:
+    provider: str
+    status: str
+    enabled: bool
+    available: bool
+    model_id: str | None
+    message: str
+
+
+class ModelProvider(Protocol):
+    provider_id: str
+    model_id: str
+
+    def health(self) -> ProviderStatus: ...
+
+    def generate_structured(
+        self, messages: list[dict[str, str]], schema: dict[str, Any], *, max_tokens: int,
+    ) -> dict[str, Any]: ...
+
+
+class OllamaProvider:
+    provider_id = "ollama"
+
+    def __init__(self, base_url: str, model_id: str, timeout_seconds: float = 120):
+        parsed = urlparse(base_url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+            raise ModelProviderError("invalid_model_configuration", "The local model endpoint configuration is invalid.", 503)
+        if not model_id.strip() or len(model_id) > 160:
+            raise ModelProviderError("invalid_model_configuration", "The configured local model ID is invalid.", 503)
+        self.base_url = base_url.rstrip("/")
+        self.model_id = model_id
+        self.timeout_seconds = min(180.0, max(3.0, timeout_seconds))
+
+    def _post_json(self, path: str, payload: dict[str, Any], limit: int = 32_000) -> dict[str, Any]:
+        request = Request(
+            f"{self.base_url}{path}", data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST",
+        )
+        try:
+            with urlopen(request, timeout=self.timeout_seconds) as response:
+                raw = response.read(limit + 1)
+        except HTTPError as exc:
+            if exc.code == 404:
+                raise ModelProviderError(
+                    "model_not_installed", "The configured local model is not downloaded. Start the AI Docker profile to pull it.", 503
+                ) from exc
+            if exc.code in {408, 504}:
+                raise ModelProviderError("model_timeout", "The local model took too long. Try again in a moment.", 504) from exc
+            raise ModelProviderError("model_provider_error", "The local model could not complete this request.", 502) from exc
+        except (TimeoutError, URLError) as exc:
+            reason = getattr(exc, "reason", None)
+            if isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError):
+                raise ModelProviderError("model_timeout", "The local model took too long. Try again in a moment.", 504) from exc
+            raise ModelProviderError(
+                "model_unavailable", "The local model is unavailable. Start Ollama and check its health, then retry.", 503
+            ) from exc
+        except OSError as exc:
+            raise ModelProviderError(
+                "model_unavailable", "The local model is unavailable. Start Ollama and check its health, then retry.", 503
+            ) from exc
+        if len(raw) > limit:
+            raise ModelProviderError("model_response_too_large", "The local model returned an oversized response. Try again.", 502)
+        try:
+            result = json.loads(raw)
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise ModelProviderError("invalid_model_response", "The local model returned an invalid response.", 502) from exc
+        if not isinstance(result, dict):
+            raise ModelProviderError("invalid_model_response", "The local model returned an invalid response.", 502)
+        return result
+
+    def health(self) -> ProviderStatus:
+        if os.getenv("NEXPATH_ENABLE_LOCAL_MODEL", "0").casefold() not in {"1", "true", "yes"}:
+            return ProviderStatus(self.provider_id, "disabled", False, False, self.model_id,
+                                  "Local AI is disabled. Enable NEXPATH_ENABLE_LOCAL_MODEL and start the AI Docker profile.")
+        try:
+            request = Request(f"{self.base_url}/api/tags", headers={"Accept": "application/json"})
+            with urlopen(request, timeout=min(self.timeout_seconds, 3.0)) as response:
+                data = json.loads(response.read(256_001))
+            if not isinstance(data, dict) or not isinstance(data.get("models"), list):
+                raise ValueError("Unexpected local model status response")
+            model_names = {item.get("name") for item in data["models"] if isinstance(item, dict)}
+            if self.model_id not in model_names:
+                return ProviderStatus(self.provider_id, "model_missing", True, False, self.model_id,
+                                      "The configured model isn't available in Ollama yet. On first startup, wait for the model pull to finish, then refresh status.")
+            return ProviderStatus(self.provider_id, "ready", True, True, self.model_id, "Local model is ready.")
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError):
+            return ProviderStatus(self.provider_id, "unavailable", True, False, self.model_id,
+                                  "Ollama is not responding. Start the Ollama service and retry the health check.")
+
+    def generate_structured(
+        self, messages: list[dict[str, str]], schema: dict[str, Any], *, max_tokens: int,
+    ) -> dict[str, Any]:
+        prompt_chars = sum(len(item.get("role", "")) + len(item.get("content", "")) for item in messages)
+        if prompt_chars > 20_000:
+            raise ModelProviderError("model_prompt_too_large", "The request context is too large. Remove some conversation history and retry.", 413)
+        payload = self._post_json("/api/chat", {
+            "model": self.model_id,
+            "messages": messages,
+            "stream": False,
+            "think": False,
+            "format": schema,
+            "options": {"num_predict": min(1_600, max(64, max_tokens)), "temperature": 0.3},
+        })
+        message = payload.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str) or len(content) > 12_000:
+            raise ModelProviderError("invalid_model_response", "The local model returned an invalid response.", 502)
+        try:
+            decoded = json.loads(content)
+        except (ValueError, TypeError) as exc:
+            raise ModelProviderError("invalid_model_response", "The local model returned an invalid response.", 502) from exc
+        if not isinstance(decoded, dict):
+            raise ModelProviderError("invalid_model_response", "The local model returned an invalid response.", 502)
+        return decoded
+
+
+def get_model_provider() -> ModelProvider:
+    selected = os.getenv("NEXPATH_MODEL_PROVIDER", "ollama").casefold()
+    if selected != "ollama":
+        raise ModelProviderError("unsupported_model_provider", "The configured model provider is not supported.", 503)
+    base_url = os.getenv("OLLAMA_BASE_URL", "")
+    if not base_url:
+        raise ModelProviderError("invalid_model_configuration", "The local model endpoint is not configured.", 503)
+    try:
+        timeout = float(os.getenv("NEXPATH_MODEL_TIMEOUT_SECONDS", "120"))
+    except ValueError:
+        timeout = 120
+    return OllamaProvider(base_url, os.getenv("NEXPATH_MODEL", "qwen3:4b-instruct-2507-q4_K_M"), timeout)

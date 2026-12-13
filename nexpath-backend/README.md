@@ -18,13 +18,13 @@ docker compose up --build
 
 The database is stored in the `nexpath-postgres` named volume. `docker compose down` stops the services and preserves database contents. Use `docker compose down -v` only when you intend to delete the local database.
 
-The optional local model uses Ollama and Qwen3 4B. Its weights are downloaded once into the `nexpath-models` named volume; they are not committed to Git or copied into the application images. To start the model and download the weights, set `NEXPATH_ENABLE_LOCAL_MODEL=1` in `.env`, then run:
+The optional local model uses Ollama's `qwen3:4b-instruct-2507-q4_K_M` text model (about 2.5 GB). Its weights are downloaded once into the `nexpath-models` named volume; they are not committed to Git or copied into the application images. This enables the server-mediated AI Career Mentor and optional roadmap text drafting. To start the model and download the weights, set `NEXPATH_ENABLE_LOCAL_MODEL=1` in `.env`, then run:
 
 ```powershell
 docker compose --profile ai up --build
 ```
 
-The first model pull downloads several gigabytes and can take a while. Later starts reuse the volume. Roadmap generation uses the model only to rewrite learner-facing text; skills, ordering, effort, and resource IDs remain validated by application code. If the model is unavailable or returns invalid content, the API saves the deterministic plan. To disable model drafting, set `NEXPATH_ENABLE_LOCAL_MODEL=0` and start without the `ai` profile.
+The first model pull downloads about 2.5 GB and can take a while. Later starts reuse the volume. Mentor requests use only the context categories the learner selects, are limited to 8 per minute per session by default, and keep the latest 20 messages (10 exchanges) until the learner clears them or deletes all session data. Settings reports whether Ollama and the configured model are ready. The browser never receives the Ollama endpoint. Roadmap generation uses the model only to rewrite learner-facing text; skills, ordering, effort, and resource IDs remain validated by application code. If the model is unavailable or returns invalid content, roadmap generation uses the deterministic plan. To disable model features, set `NEXPATH_ENABLE_LOCAL_MODEL=0` and start without the `ai` profile.
 
 For a fresh setup, copy `.env.example` to `.env` before running Compose. The checked-in values are for private local development only.
 
@@ -81,6 +81,9 @@ State and resume-analysis routes require `Authorization: Bearer <token>`. Health
 | POST | `/api/v1/roadmaps/{planId}/accept` | Accept a draft plan |
 | PATCH | `/api/v1/roadmaps/{planId}/steps/{stepId}` | Edit a draft step |
 | PUT | `/api/v1/roadmaps/{planId}/steps/{stepId}/completion` | Save accepted-plan progress |
+| GET | `/api/v1/mentor/status` | Check local provider/model readiness without exposing the endpoint |
+| POST | `/api/v1/mentor/messages` | Send a bounded mentor message with selected context |
+| DELETE | `/api/v1/mentor/conversation` | Clear the saved mentor conversation |
 | GET | `/api/v1/state` | Load allowlisted state for the session |
 | PUT | `/api/v1/state/{key}` | Save one typed state value |
 | DELETE | `/api/v1/state` | Delete all application state for the session |
