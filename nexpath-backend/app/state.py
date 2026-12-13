@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -9,14 +10,14 @@ from sqlalchemy.orm import Session
 
 from app.errors import ApiError
 from app.catalog import ROLES, SKILLS, resolve_skill
-from app.models import AppState
-from app.schemas import PrototypeSkillMatch, ResumeAnalysis, SkillEvidence, SkillMatch, StateKey, StudentProfile
+from app.models import AppState, CalendarTaskRecord, RoadmapPlanRecord, RoadmapStepRecord
+from app.schemas import CalendarTask, PrototypeSkillMatch, ResumeAnalysis, SkillEvidence, SkillMatch, StateKey, StudentProfile
 
 
 def validate_value(key: StateKey, value: Any) -> Any:
     if key == StateKey.PROFILE:
         try:
-            return StudentProfile.model_validate(value).model_dump(mode="json")
+            return StudentProfile.model_validate(value).model_dump(mode="json", exclude_none=True)
         except ValidationError as exc:
             raise ApiError(422, "invalid_state", "Profile data is invalid.", [
                 {"path": ".".join(map(str, item["loc"])), "message": item["msg"]}
@@ -75,6 +76,12 @@ def validate_value(key: StateKey, value: Any) -> Any:
                 for item in exc.errors()
             ]) from exc
 
+    if key == StateKey.TASKS:
+        try:
+            return [CalendarTask.model_validate(item).model_dump(mode="json") for item in value]
+        except (ValidationError, TypeError) as exc:
+            raise ApiError(422, "invalid_state", "Calendar task data is invalid.") from exc
+
     if key in {StateKey.RESUME, StateKey.MATCH, StateKey.INTERVIEW}:
         if value is not None and not isinstance(value, dict):
             raise ApiError(422, "invalid_state", f"State value for '{key.value}' must be an object or null.")
@@ -104,6 +111,13 @@ def read_state(db: Session, session_id: UUID) -> dict[str, Any]:
                 row.value = normalized
                 value = normalized
                 migrated = True
+        if row.key == StateKey.TASKS.value and isinstance(value, list):
+            normalized = validate_value(StateKey.TASKS, value)
+            _sync_calendar_tasks(db, session_id, normalized)
+            if normalized != value:
+                row.value = normalized
+                value = normalized
+                migrated = True
         state[row.key] = value
     if migrated:
         db.commit()
@@ -118,10 +132,51 @@ def write_state(db: Session, session_id: UUID, key: StateKey, value: Any) -> Any
         db.add(row)
     else:
         row.value = clean_value
+    if key == StateKey.TASKS:
+        _sync_calendar_tasks(db, session_id, clean_value)
     db.commit()
     return clean_value
 
 
 def clear_state(db: Session, session_id: UUID) -> None:
     db.execute(delete(AppState).where(AppState.session_id == session_id))
+    db.execute(delete(CalendarTaskRecord).where(CalendarTaskRecord.session_id == session_id))
+    db.execute(delete(RoadmapPlanRecord).where(RoadmapPlanRecord.session_id == session_id))
     db.commit()
+
+
+def _sync_calendar_tasks(db: Session, session_id: UUID, tasks: list[dict[str, Any]]) -> None:
+    existing = {
+        item.task_id: item
+        for item in db.scalars(select(CalendarTaskRecord).where(CalendarTaskRecord.session_id == session_id)).all()
+    }
+    requested_ids = {task["id"] for task in tasks}
+    for task_id in existing.keys() - requested_ids:
+        db.delete(existing[task_id])
+
+    for task in tasks:
+        record = existing.get(task["id"])
+        plan_id = task.get("roadmapPlanId")
+        step_id = None
+        if task.get("roadmapKey"):
+            step_id = task["roadmapKey"].split("|")[-1]
+        if plan_id:
+            plan_uuid = UUID(plan_id)
+            plan = db.scalar(select(RoadmapPlanRecord).where(
+                RoadmapPlanRecord.id == plan_uuid, RoadmapPlanRecord.session_id == session_id
+            ))
+            step = db.get(RoadmapStepRecord, {"plan_id": plan_uuid, "step_id": step_id}) if step_id else None
+            if plan is None or step is None:
+                raise ApiError(422, "invalid_task_link", "Calendar task links must reference a step in one of your roadmap plans.")
+        else:
+            plan_uuid = None
+        if record is None:
+            record = CalendarTaskRecord(
+                session_id=session_id, task_id=task["id"], due_date=date.fromisoformat(task["date"])
+            )
+            db.add(record)
+        record.due_date = date.fromisoformat(task["date"])
+        record.roadmap_plan_id = plan_uuid
+        record.roadmap_step_id = step_id if plan_uuid else None
+        record.completed = task["done"]
+        record.payload = task

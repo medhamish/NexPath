@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import Depends, FastAPI, File, Path as PathParam, Query, Request, UploadFile, status
 from fastapi.exceptions import RequestValidationError
@@ -18,9 +19,14 @@ from app.catalog import compare_skills, list_catalog, resolve_role
 from app.database import get_db
 from app.errors import ApiError
 from app.models import AnonymousSession
+from app.roadmaps import accept_roadmap, current_roadmap, edit_roadmap_step, generate_roadmap, roadmap_history, set_step_completion
 from app.schemas import (
     ApiErrorResponse,
     CatalogResponse,
+    RoadmapCompletionRequest,
+    RoadmapGenerateRequest,
+    RoadmapPlan,
+    RoadmapStepEditRequest,
     ResumeAnalysis,
     RoleResolution,
     SessionCreateResponse,
@@ -177,6 +183,96 @@ def create_skill_match(payload: SkillMatchRequest, session: CurrentSession, db: 
         return compare_skills(payload.roleId, resume.get("evidence", []))
     except KeyError as exc:
         raise ApiError(422, "unknown_role", "Choose a role from the NexPath catalog.") from exc
+
+
+@app.get(
+    "/api/v1/roadmaps/current",
+    response_model=RoadmapPlan | None,
+    responses={401: {"model": ApiErrorResponse}},
+    tags=["Roadmaps"],
+    summary="Read the latest roadmap version for a role",
+)
+def get_current_roadmap(
+    role_id: Annotated[str, Query(alias="roleId", min_length=1, max_length=80)],
+    session: CurrentSession,
+    db: DBSession,
+) -> dict[str, object] | None:
+    return current_roadmap(db, session.id, role_id)
+
+
+@app.get(
+    "/api/v1/roadmaps/history",
+    response_model=list[RoadmapPlan],
+    responses={401: {"model": ApiErrorResponse}},
+    tags=["Roadmaps"],
+    summary="List saved roadmap versions for a role",
+)
+def get_roadmap_history(
+    role_id: Annotated[str, Query(alias="roleId", min_length=1, max_length=80)],
+    session: CurrentSession,
+    db: DBSession,
+) -> list[dict[str, object]]:
+    return roadmap_history(db, session.id, role_id)
+
+
+@app.post(
+    "/api/v1/roadmaps/generate",
+    response_model=RoadmapPlan,
+    responses={401: {"model": ApiErrorResponse}, 422: {"model": ApiErrorResponse}},
+    tags=["Roadmaps"],
+    summary="Generate and persist a timeline-constrained roadmap draft",
+)
+def post_generate_roadmap(
+    payload: RoadmapGenerateRequest,
+    session: CurrentSession,
+    db: DBSession,
+) -> dict[str, object]:
+    return generate_roadmap(db, session, payload.roleId)
+
+
+@app.post(
+    "/api/v1/roadmaps/{plan_id}/accept",
+    response_model=RoadmapPlan,
+    responses={401: {"model": ApiErrorResponse}, 404: {"model": ApiErrorResponse}, 409: {"model": ApiErrorResponse}},
+    tags=["Roadmaps"],
+    summary="Accept a draft roadmap version",
+)
+def post_accept_roadmap(plan_id: UUID, session: CurrentSession, db: DBSession) -> dict[str, object]:
+    return accept_roadmap(db, session.id, plan_id)
+
+
+@app.patch(
+    "/api/v1/roadmaps/{plan_id}/steps/{step_id}",
+    response_model=RoadmapPlan,
+    responses={401: {"model": ApiErrorResponse}, 404: {"model": ApiErrorResponse}, 409: {"model": ApiErrorResponse}, 422: {"model": ApiErrorResponse}},
+    tags=["Roadmaps"],
+    summary="Edit a draft roadmap step",
+)
+def patch_roadmap_step(
+    plan_id: UUID,
+    step_id: Annotated[str, PathParam(min_length=1, max_length=100)],
+    payload: RoadmapStepEditRequest,
+    session: CurrentSession,
+    db: DBSession,
+) -> dict[str, object]:
+    return edit_roadmap_step(db, session.id, plan_id, step_id, payload)
+
+
+@app.put(
+    "/api/v1/roadmaps/{plan_id}/steps/{step_id}/completion",
+    response_model=RoadmapPlan,
+    responses={401: {"model": ApiErrorResponse}, 404: {"model": ApiErrorResponse}, 409: {"model": ApiErrorResponse}},
+    tags=["Roadmaps"],
+    summary="Persist roadmap step completion",
+)
+def put_roadmap_completion(
+    plan_id: UUID,
+    step_id: Annotated[str, PathParam(min_length=1, max_length=100)],
+    payload: RoadmapCompletionRequest,
+    session: CurrentSession,
+    db: DBSession,
+) -> dict[str, object]:
+    return set_step_completion(db, session.id, plan_id, step_id, payload.completed)
 
 
 @app.get(

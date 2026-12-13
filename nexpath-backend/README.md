@@ -1,8 +1,34 @@
 # NexPath API
 
-The product backend is **Python 3.11+**, **FastAPI**, and **PostgreSQL**. The old Express files are retained only as migration reference until the Phase 0 API and frontend integration are complete.
+The product backend is **Python 3.11+**, **FastAPI**, and **PostgreSQL**. Legacy Express files remain as prototype reference and are not part of the Docker application path.
 
 ## Local development
+
+### Run the complete local stack with Docker
+
+From this directory, start the PostgreSQL database, run migrations, and bring up the API and canonical frontend:
+
+```powershell
+docker compose up --build
+```
+
+- Frontend: `http://localhost:8080`
+- API and OpenAPI docs: `http://localhost:8000/docs`
+- PostgreSQL: `localhost:5432`
+
+The database is stored in the `nexpath-postgres` named volume. `docker compose down` stops the services and preserves database contents. Use `docker compose down -v` only when you intend to delete the local database.
+
+The optional local model uses Ollama and Qwen3 4B. Its weights are downloaded once into the `nexpath-models` named volume; they are not committed to Git or copied into the application images. To start the model and download the weights, set `NEXPATH_ENABLE_LOCAL_MODEL=1` in `.env`, then run:
+
+```powershell
+docker compose --profile ai up --build
+```
+
+The first model pull downloads several gigabytes and can take a while. Later starts reuse the volume. Roadmap generation uses the model only to rewrite learner-facing text; skills, ordering, effort, and resource IDs remain validated by application code. If the model is unavailable or returns invalid content, the API saves the deterministic plan. To disable model drafting, set `NEXPATH_ENABLE_LOCAL_MODEL=0` and start without the `ai` profile.
+
+For a fresh setup, copy `.env.example` to `.env` before running Compose. The checked-in values are for private local development only.
+
+### Run the API directly
 
 1. Start PostgreSQL (Docker Compose is provided):
 
@@ -49,6 +75,12 @@ State and resume-analysis routes require `Authorization: Bearer <token>`. Health
 | GET | `/api/v1/roles/resolve?query=...` | Resolve a role/domain query or return ambiguous choices |
 | POST | `/api/v1/resumes/analyze` | Transient PDF/DOCX/TXT parsing and normalized evidence extraction |
 | POST | `/api/v1/matches` | Deterministic required/preferred skill comparison |
+| GET | `/api/v1/roadmaps/current?roleId=...` | Read the latest saved roadmap |
+| GET | `/api/v1/roadmaps/history?roleId=...` | List roadmap versions |
+| POST | `/api/v1/roadmaps/generate` | Generate and persist a timeline-aware draft |
+| POST | `/api/v1/roadmaps/{planId}/accept` | Accept a draft plan |
+| PATCH | `/api/v1/roadmaps/{planId}/steps/{stepId}` | Edit a draft step |
+| PUT | `/api/v1/roadmaps/{planId}/steps/{stepId}/completion` | Save accepted-plan progress |
 | GET | `/api/v1/state` | Load allowlisted state for the session |
 | PUT | `/api/v1/state/{key}` | Save one typed state value |
 | DELETE | `/api/v1/state` | Delete all application state for the session |

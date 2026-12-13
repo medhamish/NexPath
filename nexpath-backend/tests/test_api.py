@@ -20,7 +20,7 @@ def test_anonymous_session_and_state_lifecycle(client: TestClient) -> None:
     saved = client.put("/api/v1/state/profile", headers=headers, json={"value": profile})
     assert saved.status_code == 200
     assert saved.json() == {"key": "profile", "ok": True}
-    assert client.get("/api/v1/state", headers=headers).json()["profile"] == profile
+    assert client.get("/api/v1/state", headers=headers).json()["profile"] == {**profile, "weeklyHours": 5.0}
 
     deleted = client.delete("/api/v1/state", headers=headers)
     assert deleted.status_code == 200
@@ -72,6 +72,9 @@ def test_openapi_describes_versioned_analysis_routes(client: TestClient) -> None
     assert {
         "/api/v1/health", "/api/v1/ready", "/api/v1/session", "/api/v1/state", "/api/v1/state/{key}",
         "/api/v1/roles", "/api/v1/roles/resolve", "/api/v1/resumes/analyze", "/api/v1/matches",
+        "/api/v1/roadmaps/current", "/api/v1/roadmaps/history", "/api/v1/roadmaps/generate",
+        "/api/v1/roadmaps/{plan_id}/accept", "/api/v1/roadmaps/{plan_id}/steps/{step_id}",
+        "/api/v1/roadmaps/{plan_id}/steps/{step_id}/completion",
     } <= paths.keys()
 
 
