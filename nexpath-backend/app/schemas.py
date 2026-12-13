@@ -1,0 +1,212 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel, field_validator, model_validator
+
+
+MAX_STATE_BYTES = 100_000
+
+
+class StateKey(StrEnum):
+    PROFILE = "profile"
+    RESUME = "resume"
+    MATCH = "match"
+    ACTIVITY = "activity"
+    NOTIFS_READ = "notifsRead"
+    SKILL_ROLE = "skillRole"
+    ROADMAP_DONE = "roadmapDone"
+    TASKS = "tasks"
+    MENTOR_CHAT = "mentorChat"
+    INTERVIEW = "interview"
+
+
+class StudentProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    college: Annotated[str, Field(min_length=1, max_length=200)]
+    degree: Annotated[str, Field(min_length=1, max_length=200)]
+    branch: Annotated[str, Field(min_length=1, max_length=200)]
+    year: Literal["1st year", "2nd year", "3rd year", "4th year", "Postgraduate"]
+    gradYear: Annotated[str, Field(pattern=r"^\d{4}$", max_length=4)]
+    interests: Annotated[str, Field(min_length=1, max_length=200)]
+    role: Annotated[str, Field(min_length=1, max_length=200)]
+
+    @field_validator("gradYear")
+    @classmethod
+    def graduation_year_is_plausible(cls, value: str) -> str:
+        year = int(value)
+        current_year = date.today().year
+        if year < current_year - 1 or year > current_year + 8:
+            raise ValueError(f"Enter a year between {current_year - 1} and {current_year + 8}.")
+        return value
+
+
+class SkillEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    skillId: Annotated[str, Field(min_length=1, max_length=80)]
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    status: Literal["present", "missing", "uncertain"]
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    evidence: Annotated[str, Field(max_length=500)] | None = None
+
+
+class ResumeAnalysis(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fileName: Annotated[str, Field(min_length=1, max_length=120)]
+    analyzedAt: datetime
+    skills: dict[Annotated[str, Field(min_length=1, max_length=80)], list[Annotated[str, Field(max_length=120)]]]
+    sections: dict[str, bool] = Field(default_factory=dict)
+    contact: dict[str, bool] = Field(default_factory=dict)
+    wordCount: int | None = Field(default=None, ge=0)
+
+
+class PrototypeSkillMatch(BaseModel):
+    """Current browser analyzer result, retained until Phase 1 owns scoring in the API."""
+
+    model_config = ConfigDict(extra="allow")
+
+    score: int = Field(ge=0, le=100)
+    role: Annotated[str, Field(min_length=1, max_length=160)]
+    basis: Annotated[str, Field(max_length=80)] | None = None
+
+
+class RoleSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    roleId: Annotated[str, Field(min_length=1, max_length=80)]
+    title: Annotated[str, Field(min_length=1, max_length=160)]
+    domain: Annotated[str, Field(min_length=1, max_length=160)]
+    sourceVersion: Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class SkillMatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    roleId: Annotated[str, Field(min_length=1, max_length=80)]
+    score: int = Field(ge=0, le=100)
+    matched: list[SkillEvidence] = Field(default_factory=list)
+    missing: list[SkillEvidence] = Field(default_factory=list)
+    basis: Literal["checklist_coverage"] = "checklist_coverage"
+    catalogVersion: Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class RoadmapStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stepId: Annotated[str, Field(min_length=1, max_length=80)]
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    skillIds: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(default_factory=list)
+    estimatedMinutes: int = Field(ge=5, le=100_000)
+    completionCriteria: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class RoadmapPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    planId: Annotated[str, Field(min_length=1, max_length=80)]
+    roleId: Annotated[str, Field(min_length=1, max_length=80)]
+    version: int = Field(ge=1)
+    weeklyHours: float = Field(gt=0, le=80)
+    targetDate: date | None = None
+    steps: list[RoadmapStep] = Field(min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def target_date_is_not_in_the_past(self) -> "RoadmapPlan":
+        if self.targetDate is not None and self.targetDate < date.today():
+            raise ValueError("targetDate must be today or later.")
+        return self
+
+
+class MentorMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["user", "assistant"]
+    content: Annotated[str, Field(min_length=1, max_length=8_000)]
+
+
+class MentorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message: Annotated[str, Field(min_length=1, max_length=4_000)]
+    contextKeys: list[StateKey] = Field(default_factory=list, max_length=10)
+
+
+class MentorResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: Annotated[str, Field(min_length=1, max_length=8_000)]
+    resourceIds: list[Annotated[str, Field(max_length=80)]] = Field(default_factory=list, max_length=20)
+    modelId: Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class InterviewFeedback(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    strengths: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(max_length=5)
+    improvements: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(max_length=5)
+    evidence: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(max_length=5)
+    rubricVersion: Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class InterviewSession(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    interviewId: Annotated[str, Field(min_length=1, max_length=80)]
+    roleId: Annotated[str, Field(min_length=1, max_length=80)]
+    mode: Literal["technical", "behavioral", "mixed"]
+    difficulty: Literal["beginner", "intermediate", "advanced"]
+    questionCount: int = Field(ge=1, le=20)
+    turnCount: int = Field(ge=0, le=20)
+    status: Literal["active", "finished"]
+    turns: list[dict[str, JsonValue]] = Field(default_factory=list, max_length=40)
+    rubricVersion: Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class SessionCreateResponse(BaseModel):
+    token: str = Field(description="Opaque bearer token. Store in sessionStorage; never log it.")
+    sessionId: UUID
+
+
+class StateValueRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    value: JsonValue
+
+    @model_validator(mode="after")
+    def limit_serialized_size(self) -> "StateValueRequest":
+        import json
+
+        size = len(json.dumps(self.value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        if size > MAX_STATE_BYTES:
+            raise ValueError(f"State value must be at most {MAX_STATE_BYTES} bytes.")
+        return self
+
+
+class StatePutResponse(BaseModel):
+    ok: Literal[True] = True
+    key: StateKey
+
+
+class StateSnapshot(RootModel[dict[StateKey, JsonValue]]):
+    """All saved state keys for one authenticated browser session."""
+
+
+class StateDeleteResponse(BaseModel):
+    ok: Literal[True] = True
+
+
+class ApiErrorBody(BaseModel):
+    code: str
+    message: str
+    details: list[dict[str, str]] | None = None
+
+
+class ApiErrorResponse(BaseModel):
+    error: ApiErrorBody
