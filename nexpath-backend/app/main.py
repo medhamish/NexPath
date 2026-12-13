@@ -1,0 +1,184 @@
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import Depends, FastAPI, Path as PathParam, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.cors import CORSMiddleware
+
+from app.config import cors_origins
+from app.database import get_db
+from app.errors import ApiError
+from app.models import AnonymousSession
+from app.schemas import (
+    ApiErrorResponse,
+    SessionCreateResponse,
+    StateDeleteResponse,
+    StateKey,
+    StatePutResponse,
+    StateSnapshot,
+    StateValueRequest,
+)
+from app.security import current_session, issue_session
+from app.state import clear_state, read_state, write_state
+
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("nexpath.api")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DBSession = Annotated[Session, Depends(get_db)]
+CurrentSession = Annotated[AnonymousSession, Depends(current_session)]
+
+app = FastAPI(
+    title="NexPath API",
+    version="0.1.0",
+    description=(
+        "NexPath's versioned API. Anonymous sessions keep learner data private to one browser session. "
+        "Provider credentials are never accepted by this API."
+    ),
+)
+
+origins = cors_origins()
+if origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+
+@app.exception_handler(ApiError)
+async def handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"code": exc.code, "message": exc.message, "details": exc.details}},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    details = [
+        {"path": ".".join(str(part) for part in error.get("loc", ())), "message": error["msg"]}
+        for error in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={"error": {"code": "validation_error", "message": "Request validation failed.", "details": details}},
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_error(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    messages = {404: "Resource not found.", 405: "Method not allowed."}
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"code": "http_error", "message": messages.get(exc.status_code, "Request failed.")}},
+        headers=exc.headers,
+    )
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled API error", exc_info=exc)
+    return JSONResponse(
+        status_code=500,
+        content={"error": {"code": "internal_error", "message": "Something went wrong."}},
+    )
+
+
+@app.get("/api/v1/health", tags=["Operations"], summary="Liveness check")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/api/v1/ready", tags=["Operations"], summary="Readiness and database check")
+def ready(db: DBSession) -> dict[str, str]:
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        logger.warning("Database readiness check failed: %s", type(exc).__name__)
+        raise ApiError(503, "not_ready", "The database is not available.") from exc
+    return {"status": "ready", "database": "connected"}
+
+
+@app.post(
+    "/api/v1/session",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SessionCreateResponse,
+    responses={422: {"model": ApiErrorResponse}, 500: {"model": ApiErrorResponse}},
+    tags=["Session"],
+    summary="Create an anonymous browser session",
+)
+def create_session(db: DBSession) -> SessionCreateResponse:
+    token, session_id = issue_session(db)
+    return SessionCreateResponse(token=token, sessionId=session_id)
+
+
+@app.get(
+    "/api/v1/state",
+    response_model=StateSnapshot,
+    responses={401: {"model": ApiErrorResponse}},
+    tags=["State"],
+    summary="Load saved learner state",
+    description="Returns the allowlisted JSON state keys for the authenticated browser session.",
+)
+def get_state(session: CurrentSession, db: DBSession) -> dict[str, Any]:
+    return read_state(db, session.id)
+
+
+@app.put(
+    "/api/v1/state/{key}",
+    response_model=StatePutResponse,
+    responses={401: {"model": ApiErrorResponse}, 422: {"model": ApiErrorResponse}},
+    tags=["State"],
+    summary="Save one allowlisted learner state value",
+)
+def put_state(
+    key: Annotated[StateKey, PathParam(description="Allowlisted state key. Provider settings are not accepted.")],
+    payload: StateValueRequest,
+    session: CurrentSession,
+    db: DBSession,
+) -> StatePutResponse:
+    write_state(db, session.id, key, payload.value)
+    return StatePutResponse(key=key)
+
+
+@app.delete(
+    "/api/v1/state",
+    response_model=StateDeleteResponse,
+    responses={401: {"model": ApiErrorResponse}},
+    tags=["State"],
+    summary="Delete all saved learner state for this session",
+)
+def delete_state(session: CurrentSession, db: DBSession) -> StateDeleteResponse:
+    clear_state(db, session.id)
+    return StateDeleteResponse()
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/nexpath.html", include_in_schema=False)
+def canonical_frontend() -> FileResponse:
+    return FileResponse(PROJECT_ROOT / "nexpath.html", media_type="text/html")
+
+
+@app.get("/index.html", include_in_schema=False)
+@app.get("/dashboard.html", include_in_schema=False)
+def legacy_frontend_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/nexpath.html", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+
+
+@app.get("/{legacy_path:path}", include_in_schema=False)
+def not_a_product_route(legacy_path: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=404,
+        content={"error": {"code": "not_found", "message": "This NexPath resource does not exist."}},
+    )

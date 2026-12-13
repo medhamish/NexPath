@@ -257,13 +257,131 @@ textarea{background:var(--surface)}
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script>
-/* NexPath core: storage adapter, event bus, toasts, public API for future modules.
-   Replace NexPath.storage with an API client later; keep the same get/set signatures. */
+/* NexPath core: synchronous state cache, FastAPI persistence adapter, event bus and toasts. */
 window.NexPath = (() => {
   const PREFIX = 'nexpath:';
+  const API_KEYS = ['profile', 'resume', 'match', 'activity', 'notifsRead', 'skillRole', 'roadmapDone', 'tasks', 'mentorChat', 'interview'];
+  const state = new Map();
+  const dirty = new Map();
+  const API_BASE = String(window.NEXPATH_API_BASE_URL || window.location.origin).replace(/\/+$/, '');
+  let sessionToken = '';
+  let sessionId = '';
+  let apiReady = false;
+  let activeFlush = null;
+  let syncError = '';
+
+  async function request(path, options = {}, authorized = true) {
+    if (!API_BASE || API_BASE === 'null') throw new Error('Open NexPath from the FastAPI server, not as a local file.');
+    const headers = { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) };
+    if (authorized && sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+    let response;
+    try { response = await fetch(`${API_BASE}/api/v1${path}`, { ...options, headers }); }
+    catch { throw new Error('Could not reach the NexPath API. Check that the FastAPI server is running, then retry.'); }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error?.message || data.detail || `NexPath API returned ${response.status}.`);
+    return data;
+  }
+
+  function legacyState() {
+    const saved = {};
+    for (const key of API_KEYS) {
+      try {
+        const raw = localStorage.getItem(PREFIX + key);
+        if (raw !== null) saved[key] = JSON.parse(raw);
+      } catch {}
+    }
+    return saved;
+  }
+
+  function clearLegacyState() {
+    API_KEYS.forEach(key => localStorage.removeItem(PREFIX + key));
+    localStorage.removeItem(PREFIX + 'ai');
+  }
+
+  function readToken(key) {
+    try { return sessionStorage.getItem(key) || ''; } catch { return ''; }
+  }
+  function saveToken(key, value) {
+    try { sessionStorage.setItem(key, value); } catch {}
+  }
+
+  async function flushDirty() {
+    if (!apiReady) return;
+    if (activeFlush) return activeFlush;
+    activeFlush = (async () => {
+      try {
+        while (dirty.size) {
+          const [key, value] = dirty.entries().next().value;
+          await request(`/state/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ value }) });
+          if (dirty.get(key) === value) dirty.delete(key);
+        }
+        syncError = '';
+      } catch (error) {
+        syncError = error.message;
+        emit('sync:error', error);
+      } finally {
+        activeFlush = null;
+      }
+    })();
+    return activeFlush;
+  }
+
+  async function initializeApi() {
+    // Scrub secrets written by the retired browser-key prototype before reading any legacy state.
+    localStorage.removeItem(PREFIX + 'ai');
+    sessionToken = readToken('nexpath:session-token');
+    sessionId = readToken('nexpath:session-id');
+    if (!sessionToken) {
+      const created = await request('/session', { method: 'POST' }, false);
+      sessionToken = created.token;
+      sessionId = created.sessionId;
+      saveToken('nexpath:session-token', sessionToken);
+      saveToken('nexpath:session-id', sessionId);
+    }
+
+    let serverState = await request('/state');
+    const legacy = legacyState();
+    for (const [key, value] of Object.entries(legacy)) {
+      if (Object.prototype.hasOwnProperty.call(serverState, key)) continue;
+      await request(`/state/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ value }) });
+    }
+    if (Object.keys(legacy).some(key => !Object.prototype.hasOwnProperty.call(serverState, key))) {
+      serverState = await request('/state');
+    }
+
+    state.clear();
+    for (const key of API_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(serverState, key)) state.set(key, serverState[key]);
+    }
+    clearLegacyState();
+    apiReady = true;
+    return { sessionId, state: Object.fromEntries(state) };
+  }
+
+  async function resetState() {
+    await flushDirty();
+    await request('/state', { method: 'DELETE' });
+    state.clear(); dirty.clear(); syncError = '';
+  }
+
   const storage = {
-    get(key, fallback = null) { try { const v = localStorage.getItem(PREFIX + key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
-    set(key, value) { try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch {} },
+    get(key, fallback = null) {
+      if (key === 'prefs') {
+        try { const raw = localStorage.getItem(PREFIX + 'prefs'); return raw ? JSON.parse(raw) : fallback; } catch { return fallback; }
+      }
+      return state.has(key) ? state.get(key) : fallback;
+    },
+    set(key, value) {
+      if (key === 'ai') { localStorage.removeItem(PREFIX + 'ai'); return; }
+      if (key === 'prefs') {
+        try { localStorage.setItem(PREFIX + 'prefs', JSON.stringify(value)); } catch {}
+        return;
+      }
+      if (!API_KEYS.includes(key)) return;
+      state.set(key, value);
+      if (apiReady) { dirty.set(key, value); void flushDirty(); }
+    },
+    clear() { state.clear(); dirty.clear(); clearLegacyState(); },
   };
   const listeners = {};
   const on = (e, fn) => (listeners[e] = listeners[e] || []).push(fn);
@@ -290,7 +408,16 @@ window.NexPath = (() => {
      Phase 2+: NexPath.setCareerMatch({ score: 0-100, role: "Data Analyst" })  (real score from backend) */
   const setResume = r => { storage.set('resume', r); logActivity('resume', `Analyzed resume “${r.fileName}”`); };
   const setCareerMatch = m => { storage.set('match', m); emit('change'); };
-  return { storage, on, emit, icons, esc, toast, logActivity, setResume, setCareerMatch };
+  const api = {
+    baseUrl: API_BASE,
+    initialize: initializeApi,
+    reset: resetState,
+    async exportState() { await flushDirty(); return request('/state'); },
+    retrySync: flushDirty,
+    get syncError() { return syncError; },
+    get connected() { return apiReady; },
+  };
+  return { storage, api, on, emit, icons, esc, toast, logActivity, setResume, setCareerMatch };
 })();
 
 </script>
@@ -638,34 +765,12 @@ NexPath.roadmap = (() => {
 
 </script>
 <script>
-/* AI layer + shared chat UI + Settings page.
-   NexPath.ai.chat() is the ONLY function that talks to a model. Two modes:
-   1) Direct (prototype): user's Anthropic API key, called from the browser.
-   2) Backend (recommended for production): POST {system,messages,model,max_tokens} to your URL, reply {text}.
-   Swap or extend chat() when you add a real backend. */
+/* AI UI helpers. Provider calls stay disabled until the server-side model adapter is implemented. */
 NexPath.ai = (() => {
-  const { storage, esc, toast } = NexPath;
+  const { esc } = NexPath;
   const $ = s => document.querySelector(s);
-  const DEFAULT_MODEL = 'claude-sonnet-5-5';
-  const cfg = () => ({ key: '', model: DEFAULT_MODEL, proxy: '', ...storage.get('ai', {}) });
-  const configured = () => { const c = cfg(); return !!(c.key || c.proxy); };
-
-  async function chat({ system, messages, max_tokens = 1000 }) {
-    const c = cfg(); let res;
-    try {
-      res = c.proxy
-        ? await fetch(c.proxy, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ system, messages, model: c.model, max_tokens }) })
-        : await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': c.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify({ model: c.model, max_tokens, system, messages }) });
-    } catch { throw new Error('Couldn’t reach the AI service. Check your connection and your Settings.'); }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const m = data.error?.message || (typeof data.error === 'string' ? data.error : '');
-      throw new Error(res.status === 401 ? 'The API key was rejected. Check it in Settings.' : res.status === 429 ? 'Too many requests right now. Wait a moment and try again.' : 'The AI service returned an error' + (m ? ': ' + m.slice(0, 160) : '.'));
-    }
-    const text = data.text ?? (data.content || []).map(b => b.text || '').join('');
-    if (!String(text).trim()) throw new Error('The AI service returned an empty reply.');
-    return String(text).trim();
-  }
+  const configured = () => false;
+  async function chat() { throw new Error('AI features will be enabled after the server-side model provider is configured. No browser key is needed.'); }
 
   /* What the model is told about the student: profile + extracted skills + gaps. Never the raw resume text. */
   function context() {
@@ -698,30 +803,15 @@ NexPath.ai = (() => {
     t.focus({ preventScroll: true });
   }
   const scroll = () => { const l = $('.chat-log'); if (l) l.scrollTop = l.scrollHeight; };
-  const notice = what => `<div class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="plug-zap" class="i"></i></div><p>Connect an AI model in Settings to use ${what}.</p><button class="btn btn-primary" data-go="settings"><i data-lucide="settings" class="i"></i>Open Settings</button></div></div>`;
+  const notice = what => `<div class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="plug-zap" class="i"></i></div><p>${esc(what)} will be available after the server-side AI provider is configured. Provider credentials are never entered in this browser.</p><button class="btn btn-primary" data-go="settings"><i data-lucide="settings" class="i"></i>View AI status</button></div></div>`;
 
   /* ---- Settings page ---- */
   function settingsView() {
-    const c = cfg();
-    return `<section class="card panel"><div class="panel-head"><div><h2>AI connection</h2><p class="sec-sub">Powers the AI Career Mentor and the Mock Interviewer.</p></div><span class="chip ${configured() ? 'have' : ''}">${configured() ? 'Connected' : 'Not connected'}</span></div>
-    <div class="form"><div class="field wide"><label for="ai-key">Anthropic API key</label><input id="ai-key" type="password" autocomplete="off" placeholder="sk-ant-…" value="${esc(c.key)}"><small>Saved in this browser only and sent only to Anthropic.</small></div>
-    <div class="field"><label for="ai-model">Model</label><input id="ai-model" value="${esc(c.model)}"></div>
-    <div class="field"><label for="ai-proxy">Backend URL (optional)</label><input id="ai-proxy" placeholder="https://your-server/api/chat" value="${esc(c.proxy)}"><small>If set, requests go here instead, and no key is needed.</small></div></div>
-    <div class="modal-foot" style="justify-content:flex-start"><button class="btn btn-primary" id="ai-save">Save and test</button><button class="btn" id="ai-clear">Disconnect</button></div></section>
-    <p class="ra-note"><i data-lucide="shield-alert" class="i"></i>Keeping a key in the browser is fine for a personal prototype, but not for a public product. Before launch, use a backend URL so keys never reach the browser. Your profile summary and extracted skills (not your resume file) are sent with each message.</p>`;
+    return `<section class="card panel"><div class="panel-head"><div><h2>AI features</h2><p class="sec-sub">Career Mentor and Mock Interviewer use a server-managed model provider.</p></div><span class="chip">Not enabled yet</span></div>
+      <div class="empty"><div class="stat-ico"><i data-lucide="shield-check" class="i"></i></div><p>The provider adapter will be added in a later implementation phase. You do not need to paste an API key or configure a proxy here.</p></div></section>
+      <p class="ra-note"><i data-lucide="lock" class="i"></i>Provider secrets stay on the server. The browser does not send profile data to an AI provider in this phase.</p>`;
   }
-  function settingsBind() {
-    const save = $('#ai-save'); if (!save) return;
-    save.onclick = async () => {
-      storage.set('ai', { key: $('#ai-key').value.trim(), model: $('#ai-model').value.trim() || DEFAULT_MODEL, proxy: $('#ai-proxy').value.trim() });
-      if (!configured()) return toast('Add an API key or a backend URL first.', 'error');
-      save.disabled = true; save.textContent = 'Testing…';
-      try { await chat({ system: 'Reply with the single word OK.', messages: [{ role: 'user', content: 'Test' }], max_tokens: 10 }); toast('Connected. AI features are ready.', 'success'); }
-      catch (e) { toast(e.message, 'error'); }
-      NexPath.emit('change');
-    };
-    $('#ai-clear').onclick = () => { storage.set('ai', {}); toast('AI connection removed.', 'success'); NexPath.emit('change'); };
-  }
+  function settingsBind() {}
   return { chat, configured, context, md, bubble, typing, errBox, composer, wire, scroll, notice, settingsView, settingsBind };
 })();
 
@@ -843,15 +933,15 @@ NexPath.help = (() => {
   const PREFIX = 'nexpath:';
   const FAQ = [
     ['How does the Resume Analyzer work?', 'It reads your PDF, DOCX or TXT file in your browser, then matches the text against a built-in list of skills and looks for common sections (Education, Projects, Skills and so on) and contact details. It is rule-based, not AI.'],
-    ['Is my resume uploaded anywhere?', 'No. The file is read on your device and never sent to a server. We save only the extracted skills, the checklist results and the word count. If you use the AI Mentor or Mock Interviewer, your profile summary and extracted skills are sent to the AI provider with each message, but not your resume file.'],
+    ['Is my resume uploaded anywhere?', 'No. The file is read on your device and never sent to the API. NexPath saves only the extracted skills, checklist results, filename and word count in the server database.'],
     ['Why is a skill I have marked as missing?', 'Skill matching uses a built-in list of roughly 90 skills, so a skill outside that list won’t be found. Make sure it appears clearly in a Skills section of your resume, then analyze it again.'],
     ['What does “core skill coverage” mean?', 'It is the share of a role’s core skills that we found on your resume, for example 4 of 7 is 57%. The core skills come from a built-in reference list for each role, not live job-market data. It is not a prediction of your chances of getting a job.'],
     ['How is the Career Match card calculated?', 'It shows the same core skill coverage as the Skill Analysis page, for the role you selected there. It updates when you re-analyze your resume or change the role.'],
     ['How do I change the role I’m compared with?', 'Open Skill Analysis and pick a role from the dropdown. By default NexPath uses the target role in your profile when it matches one of the built-in roles.'],
     ['How does the Career Roadmap work?', 'It turns your missing core and nice-to-have skills into stages with steps you can tick off. When you re-analyze your resume and a skill now appears, that step drops out and your progress is recalculated.'],
-    ['How do I turn on the AI Career Mentor and Mock Interviewer?', 'Open Settings, paste an Anthropic API key (or a backend URL), and click “Save and test”. Both features show a prompt until a connection works.'],
-    ['The AI says it can’t connect or returns an error. What should I check?', 'Check that the key is correct and has credits, that you are online, and that the model name in Settings is valid. A “Too many requests” message means you should wait a moment and try again.'],
-    ['Where is my data stored?', 'In this browser only (local storage). Clearing your browser data, using a private window or switching devices means starting fresh. Use “Export my data” below to keep a copy.'],
+    ['How do I turn on the AI Career Mentor and Mock Interviewer?', 'These features will be enabled after the server-side model provider is integrated. Do not paste a provider key into the browser.'],
+    ['The AI says it can’t connect or returns an error. What should I check?', 'AI requests are not enabled in this phase. Your profile and progress can still be saved while the FastAPI server and PostgreSQL database are available.'],
+    ['Where is my data stored?', 'Profile and learning data are saved in PostgreSQL for this anonymous browser session. The session token stays in this browser tab so the app can load your data after a refresh. Export your data before closing the tab or clearing browser session data.'],
   ];
   const act = () => storage.get('activity', []);
   function steps() {
@@ -859,7 +949,7 @@ NexPath.help = (() => {
     return [
       ['Complete your profile', NexPath.profile.completion().pct === 100, 'profile'],
       ['Analyze your resume', !!storage.get('resume'), 'resume'],
-      ['Connect an AI model', NexPath.ai.configured(), 'settings'],
+      ['AI provider configured', NexPath.ai.configured(), 'settings'],
       ['Complete a roadmap step', done, 'roadmap'],
       ['Finish a mock interview', act().some(a => a.text.startsWith('Completed a mock interview')), 'interview'],
     ];
@@ -872,14 +962,15 @@ NexPath.help = (() => {
     <section class="card panel"><div class="panel-head"><div><h2>Frequently asked questions</h2></div><input class="sel" id="faq-q" type="search" placeholder="Search questions…" aria-label="Search questions" style="min-width:220px"></div>
       <div id="faq">${FAQ.map(([q, a]) => `<details class="faq"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}</div>
       <p class="sec-sub" id="faq-none" hidden style="margin-top:8px">No questions match your search.</p></section>
-    <div class="grid2 ra-grid"><section class="card panel"><h2>Your data</h2><p class="sec-sub" style="margin:4px 0 16px">Saved in this browser. Your API key is never included in exports.</p>
+    <div class="grid2 ra-grid"><section class="card panel"><h2>Your data</h2><p class="sec-sub" style="margin:4px 0 16px">Saved in PostgreSQL for this browser session. Provider credentials are not accepted or included in exports.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-hp="export"><i data-lucide="download" class="i"></i>Export my data</button><button class="btn" data-hp="delete"><i data-lucide="trash-2" class="i"></i>Delete all data</button></div></section>
     <section class="card panel"><h2>Shortcuts</h2><dl class="plist" style="margin-top:12px;grid-template-columns:1fr"><div><dt>Send a chat message</dt><dd>Enter (Shift+Enter for a new line)</dd></div><div><dt>Close dialogs, menus and the mobile menu</dt><dd>Esc</dd></div></dl></section></div>
     ${SUPPORT_EMAIL ? `<section class="card panel"><h2>Contact us</h2><p class="sec-sub" style="margin:4px 0 16px">Can’t find what you need?</p><a class="btn btn-primary" href="mailto:${esc(SUPPORT_EMAIL)}?subject=NexPath%20support"><i data-lucide="mail" class="i"></i>Email support</a></section>` : ''}`;
   }
-  function exportData() {
-    const out = {};
-    Object.keys(localStorage).filter(k => k.startsWith(PREFIX) && k !== PREFIX + 'ai').forEach(k => { try { out[k.slice(PREFIX.length)] = JSON.parse(localStorage.getItem(k)); } catch {} });
+  async function exportData() {
+    let out;
+    try { out = await NexPath.api.exportState(); }
+    catch (e) { return toast(e.message, 'error'); }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }));
     a.download = 'nexpath-data.json'; a.click(); URL.revokeObjectURL(a.href);
@@ -892,11 +983,11 @@ NexPath.help = (() => {
       document.querySelectorAll('#faq .faq').forEach(d => { const hit = !t || d.textContent.toLowerCase().includes(t); d.hidden = !hit; if (hit) shown++; if (t && hit) d.open = true; });
       document.getElementById('faq-none').hidden = shown > 0;
     };
-    document.querySelectorAll('[data-hp]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('[data-hp]').forEach(b => b.onclick = async () => {
       if (b.dataset.hp === 'export') return exportData();
-      if (!confirm('Delete your profile, resume results, roadmap progress, chats and AI settings from this browser? This cannot be undone.')) return;
-      Object.keys(localStorage).filter(k => k.startsWith(PREFIX)).forEach(k => localStorage.removeItem(k));
-      toast('All saved data was deleted.', 'success'); NexPath.emit('change');
+      if (!confirm('Delete your profile, resume summary, roadmap progress, chats and interview data from the server? This cannot be undone.')) return;
+      try { await NexPath.api.reset(); storage.clear(); toast('All saved data was deleted.', 'success'); NexPath.emit('change'); }
+      catch (e) { toast(e.message, 'error'); }
     });
   }
   return { view, bind };
@@ -1179,7 +1270,17 @@ NexPath.calendar = (() => {
     P.init();
     current = location.hash.slice(1) || 'overview';
     $('#view').innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
-    const boot = () => { render(true); renderNotifs(); };
+    const boot = async () => {
+      $('#view').innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
+      try {
+        await NexPath.api.initialize();
+        render(true); renderNotifs();
+      } catch (error) {
+        $('#view').innerHTML = `<section class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="cloud-off" class="i"></i></div><h1>Couldn’t connect to NexPath</h1><p>${esc(error.message)}</p><button class="btn btn-primary" id="api-retry"><i data-lucide="refresh-cw" class="i"></i>Retry connection</button></div></section>`;
+        $('#api-retry').onclick = boot;
+        icons();
+      }
+    };
     window.lucide ? setTimeout(boot, 250) : window.addEventListener('load', () => setTimeout(boot, 250));
 
     document.addEventListener('click', e => {
@@ -1188,9 +1289,9 @@ NexPath.calendar = (() => {
       if (act) {
         togglePop($('#bell'), $('#bell-pop'), false);
         if (act.dataset.act === 'edit-profile') P.open();
-        if (act.dataset.act === 'reset' && confirm('Remove your saved profile and activity from this browser?')) {
-          Object.keys(localStorage).filter(k => k.startsWith('nexpath:')).forEach(k => localStorage.removeItem(k));
-          render(); renderNotifs(); toast('Saved data cleared.', 'success');
+        if (act.dataset.act === 'reset' && confirm('Delete your saved profile, resume summary and activity from NexPath? This cannot be undone.')) {
+          NexPath.api.reset().then(() => { storage.clear(); render(); renderNotifs(); toast('Saved data cleared.', 'success'); })
+            .catch(error => toast(error.message, 'error'));
         }
         return;
       }
@@ -1206,7 +1307,8 @@ NexPath.calendar = (() => {
     window.addEventListener('hashchange', () => { const id = location.hash.slice(1); if (id && id !== current) { current = id; render(); } });
     NexPath.on('change', () => render());
   });
-  window.addEventListener('storage', () => render());
+  NexPath.on('sync:error', error => toast(`Could not save your changes: ${error.message}`, 'error'));
+  window.addEventListener('online', () => NexPath.api.retrySync());
 })();
 
 </script>
