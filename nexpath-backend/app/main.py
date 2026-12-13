@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Path as PathParam, Request, status
+from fastapi import Depends, FastAPI, File, Path as PathParam, Query, Request, UploadFile, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from sqlalchemy import text
@@ -14,12 +14,18 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
 from app.config import cors_origins
+from app.catalog import compare_skills, list_catalog, resolve_role
 from app.database import get_db
 from app.errors import ApiError
 from app.models import AnonymousSession
 from app.schemas import (
     ApiErrorResponse,
+    CatalogResponse,
+    ResumeAnalysis,
+    RoleResolution,
     SessionCreateResponse,
+    SkillMatch,
+    SkillMatchRequest,
     StateDeleteResponse,
     StateKey,
     StatePutResponse,
@@ -28,6 +34,7 @@ from app.schemas import (
 )
 from app.security import current_session, issue_session
 from app.state import clear_state, read_state, write_state
+from app.resume_parser import analyze_upload
 
 
 logging.basicConfig(level=logging.INFO)
@@ -121,6 +128,55 @@ def ready(db: DBSession) -> dict[str, str]:
 def create_session(db: DBSession) -> SessionCreateResponse:
     token, session_id = issue_session(db)
     return SessionCreateResponse(token=token, sessionId=session_id)
+
+
+@app.get(
+    "/api/v1/roles",
+    response_model=CatalogResponse,
+    tags=["Analysis"],
+    summary="Read the canonical role and skill catalog",
+)
+def get_catalog() -> dict[str, object]:
+    return list_catalog()
+
+
+@app.get(
+    "/api/v1/roles/resolve",
+    response_model=RoleResolution,
+    tags=["Analysis"],
+    summary="Resolve free-text target role to catalog role IDs",
+)
+def get_role_resolution(query: Annotated[str, Query(max_length=120)] = "") -> dict[str, object]:
+    return resolve_role(query)
+
+
+@app.post(
+    "/api/v1/resumes/analyze",
+    response_model=ResumeAnalysis,
+    responses={401: {"model": ApiErrorResponse}, 413: {"model": ApiErrorResponse}, 415: {"model": ApiErrorResponse}, 422: {"model": ApiErrorResponse}},
+    tags=["Analysis"],
+    summary="Extract a transient resume summary and skill evidence",
+    description="The uploaded document is processed in memory. Raw resume text and the original file are not stored or sent to a model.",
+)
+async def analyze_resume(_session: CurrentSession, resume: UploadFile = File(...)) -> dict[str, object]:
+    return await analyze_upload(resume)
+
+
+@app.post(
+    "/api/v1/matches",
+    response_model=SkillMatch,
+    responses={401: {"model": ApiErrorResponse}, 422: {"model": ApiErrorResponse}},
+    tags=["Analysis"],
+    summary="Compare saved learner evidence with a canonical role",
+    description="Required-skill coverage is deterministic and does not predict hiring outcomes. An empty evidence set is valid for role-only exploration.",
+)
+def create_skill_match(payload: SkillMatchRequest, session: CurrentSession, db: DBSession) -> dict[str, object]:
+    state = read_state(db, session.id)
+    resume = state.get("resume") or {}
+    try:
+        return compare_skills(payload.roleId, resume.get("evidence", []))
+    except KeyError as exc:
+        raise ApiError(422, "unknown_role", "Choose a role from the NexPath catalog.") from exc
 
 
 @app.get(

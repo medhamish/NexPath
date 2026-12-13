@@ -104,6 +104,7 @@ h2{font-size:17px;letter-spacing:-.01em;font-weight:700}
 .empty p{color:var(--ink2);max-width:40ch;margin:4px auto 16px;font-size:14px}
 .skillgroup+.skillgroup{margin-top:14px}.skillgroup h3{font-size:13px;color:var(--ink2);margin-bottom:8px;font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chip{padding:4px 12px;border-radius:20px;background:var(--accent-soft);color:var(--accent-ink);font-size:13px;font-weight:500}
+.skill-remove{display:inline-flex;align-items:center;gap:5px;border:0;cursor:pointer}.skill-remove .i{width:13px;height:13px}.ra-evidence{display:grid;gap:12px;padding-left:20px}.ra-evidence li small{display:block;color:var(--ink3)}.ra-evidence blockquote{margin:5px 0 0;padding-left:10px;border-left:2px solid var(--bd3);color:var(--ink2);font-size:13px}
 .activity{list-style:none;padding:0}.activity li{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line);font-size:14px}.activity li:first-child{border-top:0}
 .activity .i{color:var(--accent)}
 .activity time{margin-left:auto;color:var(--ink3);font-size:13px;white-space:nowrap}
@@ -266,13 +267,16 @@ window.NexPath = (() => {
   const API_BASE = String(window.NEXPATH_API_BASE_URL || window.location.origin).replace(/\/+$/, '');
   let sessionToken = '';
   let sessionId = '';
+  let catalog = { catalogVersion: '', roles: [], skills: [] };
+  let profileResolution = { status: 'unmatched', query: '', role: null, matches: [] };
   let apiReady = false;
   let activeFlush = null;
   let syncError = '';
 
   async function request(path, options = {}, authorized = true) {
     if (!API_BASE || API_BASE === 'null') throw new Error('Open NexPath from the FastAPI server, not as a local file.');
-    const headers = { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) };
+    const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
+    const headers = { Accept: 'application/json', ...(options.body && !isForm ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) };
     if (authorized && sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
     let response;
     try { response = await fetch(`${API_BASE}/api/v1${path}`, { ...options, headers }); }
@@ -305,6 +309,10 @@ window.NexPath = (() => {
     try { sessionStorage.setItem(key, value); } catch {}
   }
 
+  async function resolveRole(query) {
+    return request(`/roles/resolve?query=${encodeURIComponent(query || '')}`, {}, false);
+  }
+
   async function flushDirty() {
     if (!apiReady) return;
     if (activeFlush) return activeFlush;
@@ -316,9 +324,11 @@ window.NexPath = (() => {
           if (dirty.get(key) === value) dirty.delete(key);
         }
         syncError = '';
+        return true;
       } catch (error) {
         syncError = error.message;
         emit('sync:error', error);
+        return false;
       } finally {
         activeFlush = null;
       }
@@ -354,6 +364,9 @@ window.NexPath = (() => {
       if (Object.prototype.hasOwnProperty.call(serverState, key)) state.set(key, serverState[key]);
     }
     clearLegacyState();
+    catalog = await request('/roles', {}, false);
+    const targetRole = (state.get('profile') || {}).role || '';
+    profileResolution = await resolveRole(targetRole);
     apiReady = true;
     return { sessionId, state: Object.fromEntries(state) };
   }
@@ -406,13 +419,27 @@ window.NexPath = (() => {
   /* Hooks for future phases:
      Phase 1: NexPath.setResume({ fileName, analyzedAt, skills: { "Languages": ["Python"] } })
      Phase 2+: NexPath.setCareerMatch({ score: 0-100, role: "Data Analyst" })  (real score from backend) */
-  const setResume = r => { storage.set('resume', r); logActivity('resume', `Analyzed resume “${r.fileName}”`); };
+  const setResume = r => { storage.set('resume', r); storage.set('match', null); logActivity('resume', `Analyzed resume “${r.fileName}”`); };
   const setCareerMatch = m => { storage.set('match', m); emit('change'); };
   const api = {
     baseUrl: API_BASE,
     initialize: initializeApi,
     reset: resetState,
     async exportState() { await flushDirty(); return request('/state'); },
+    async analyzeResume(file) {
+      const body = new FormData(); body.append('resume', file, file.name);
+      return request('/resumes/analyze', { method: 'POST', body });
+    },
+    async resolveRole(query) {
+      return resolveRole(query);
+    },
+    async compareRole(roleId) {
+      if (!await flushDirty()) throw new Error(syncError || 'Could not save your evidence before comparing. Retry the connection.');
+      return request('/matches', { method: 'POST', body: JSON.stringify({ roleId }) });
+    },
+    get catalog() { return catalog; },
+    get profileResolution() { return profileResolution; },
+    setProfileResolution(value) { profileResolution = value; },
     retrySync: flushDirty,
     get syncError() { return syncError; },
     get connected() { return apiReady; },
@@ -517,204 +544,224 @@ NexPath.profile = (() => {
 
 </script>
 <script>
-/* Phase 1 — Resume Analyzer (client-side, rule-based).
-   Files are read in the browser; only extracted results are saved.
-   To use a backend later, replace NexPath.resume.analyzer(text, file) with an API call
-   that returns the same shape: { wordCount, skills:{Category:[..]}, sections:{..}, contact:{..} }. */
+/* Resume parsing stays on the API. The browser only uploads the file and reviews normalized evidence. */
 NexPath.resume = (() => {
   const { storage, esc, toast, icons } = NexPath;
   const $ = s => document.querySelector(s);
   const MAX = 5 * 1024 * 1024;
-
-  const TAXONOMY = {
-    'Programming languages': 'Python,Java,JavaScript|JS,TypeScript,C++,C#,Kotlin,Swift,PHP,Ruby,Rust,Golang,MATLAB,Scala,Dart',
-    'Web & frontend': 'HTML|HTML5,CSS|CSS3,React|React.js|ReactJS,Angular,Vue|Vue.js,Next.js|NextJS,Tailwind CSS|Tailwind,Bootstrap,Redux,Figma',
-    'Backend & databases': 'Node.js|NodeJS,Express|Express.js,Django,Flask,FastAPI,Spring Boot,REST API|RESTful,GraphQL,SQL,MySQL,PostgreSQL|Postgres,MongoDB,Redis,Firebase,SQLite',
-    'Data & AI': 'Machine Learning,Deep Learning,NLP|Natural Language Processing,Computer Vision,TensorFlow,PyTorch,Scikit-learn|sklearn,Pandas,NumPy,Matplotlib,Power BI,Tableau,Excel|Microsoft Excel,Data Analysis,Data Visualization,Statistics',
-    'Cloud & DevOps': 'AWS|Amazon Web Services,Azure,Google Cloud|GCP,Docker,Kubernetes,Git,GitHub,CI/CD,Linux,Jenkins,Terraform',
-    'Professional': 'Leadership,Communication,Teamwork,Problem Solving,Project Management,Agile,Scrum,Public Speaking,Time Management',
-  };
-  const rx = s => s.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
-  const MATCHERS = Object.entries(TAXONOMY).map(([cat, list]) => [cat, list.split(',').map(e => {
-    const names = e.split('|');
-    return [names[0], new RegExp('(?<![A-Za-z0-9+#])(?:' + names.map(rx).join('|') + ')(?![A-Za-z0-9+#])', 'i')];
-  })]);
-  const SECTIONS = {
-    education: ['Education', /^(education|academic|qualifications?)/i],
-    experience: ['Experience or internships', /^((work|professional|industrial)\s+)?(experience|internships?|employment|work history|training)/i],
-    projects: ['Projects', /^(academic\s+|personal\s+|key\s+)?projects?/i],
-    skills: ['Skills', /^(technical\s+|key\s+|core\s+)?(skills?|competenc|expertise|technologies|tech stack)/i],
-    certifications: ['Certifications', /^(certifications?|certificates?|courses|licenses|achievements|awards)/i],
-    summary: ['Summary or objective', /^(career\s+)?(summary|objective|profile|about)/i],
-  };
-
-
-  const CAPS = { education: /(EDUCATION|ACADEMIC|QUALIFICATIONS?)/, experience: /(EXPERIENCE|INTERNSHIPS?|EMPLOYMENT|WORK HISTORY|TRAINING)/, projects: /PROJECTS?/, skills: /(SKILLS?|COMPETENCIES|EXPERTISE|TECHNOLOGIES|TECH STACK)/, certifications: /(CERTIFICATIONS?|CERTIFICATES?|COURSES|LICENSES|ACHIEVEMENTS|AWARDS)/, summary: /(SUMMARY|OBJECTIVE|PROFILE|ABOUT ME)/ };
-  const CONTENT = {
-    education: /\b(b\.?\s?tech|b\.?\s?e\b|b\.?\s?sc|b\.?\s?ca|b\.?\s?com|m\.?\s?tech|m\.?\s?sc|mca|mba|bachelor|master'?s?|diploma|universit|college|institute|school|cgpa|gpa|percentage|sgpa|12th|10th|hsc|ssc|cbse|icse|graduat)/i,
-    experience: /\b(intern(ship)?|trainee|work experience|employment|worked (as|at|with)|freelanc|volunteer|apprentice|developer at|engineer at|analyst at|full[- ]time|part[- ]time)\b/i,
-    projects: /\bprojects?\b|\b(built|developed|designed|implemented|created) (a|an|the)\b/i,
-    certifications: /\b(certif|coursera|udemy|nptel|edx|udacity|hackerrank|workshop|course completion|completed (the )?course)/i,
-    summary: /\b(objective|summary|seeking|aspiring|passionate|motivated|looking for|eager to|dedicated|enthusiastic)\b/i,
-  };
-  async function defaultAnalyzer(text) {
-    text = text.replace(/\b(?:[A-Za-z] ){3,}[A-Za-z]\b/g, m => m.replace(/ /g, ''));
-    const skills = {};
-    MATCHERS.forEach(([cat, items]) => { const hit = items.filter(([, r]) => r.test(text)).map(([n]) => n); if (hit.length) skills[cat] = hit; });
-    const lines = text.split(/\n/).map(l => l.replace(/^[^A-Za-z]+/, '').trim()).filter(Boolean);
-    const sections = {};
-    Object.entries(SECTIONS).forEach(([k, [, r]]) => sections[k] = lines.some(l => r.test(l)) || CAPS[k].test(text) || (CONTENT[k] || /$^/).test(text));
-    const contact = { email: /[\w.+-]+\s*@\s*[\w-]+(\s*\.\s*[\w-]+)+/.test(text), phone: /\+?\d[\d\s\-().]{8,}\d/.test(text), linkedin: /linkedin\.com/i.test(text), github: /github\.com/i.test(text) };
-    return { wordCount: (text.match(/\S+/g) || []).length, skills, sections, contact };
-  }
-
-  const loaded = {};
-  const loadScript = src => loaded[src] || (loaded[src] = new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('load ' + src)); document.head.appendChild(s); }));
-  async function extract(file, ext) {
-    if (ext === 'txt') return file.text();
-    const buf = await file.arrayBuffer();
-    if (ext === 'docx') {
-      await loadScript('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js');
-      return (await mammoth.extractRawText({ arrayBuffer: buf })).value;
-    }
-    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-    let out = '';
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const c = await (await pdf.getPage(i)).getTextContent(), rows = {};
-      c.items.forEach(t => { if (!t.str.trim()) return; const y = Math.round(t.transform[5] / 3); (rows[y] = rows[y] || []).push(t); });
-      out += Object.keys(rows).map(Number).sort((a, b) => b - a)
-        .map(y => rows[y].sort((a, b) => a.transform[4] - b.transform[4]).map(t => t.str).join(' ')).join('\n') + '\n';
-    }
-    return out;
-  }
-
-  /* ---------- UI ---------- */
+  const SECTION_LABELS = { education: 'Education', experience: 'Experience or internships', projects: 'Projects', skills: 'Skills', certifications: 'Certifications', summary: 'Summary or objective' };
   const drop = (err = '') => `<label class="drop" id="drop" for="ra-file"><span class="stat-ico"><i data-lucide="file-up" class="i"></i></span><strong>Drop your resume here, or click to browse</strong><small>PDF, DOCX or TXT, up to 5 MB</small><input type="file" id="ra-file" accept=".pdf,.docx,.txt" hidden></label>
-    ${err ? `<p class="ra-err" role="alert">${esc(err)}</p>` : ''}<p class="ra-note"><i data-lucide="lock" class="i"></i>Your file is read in your browser and isn't uploaded. Only the extracted skills and checklist are saved.</p>`;
+    ${err ? `<p class="ra-err" role="alert">${esc(err)}</p>` : ''}<p class="ra-note"><i data-lucide="lock" class="i"></i>The file is sent to NexPath for text extraction. The original file and raw text are processed in memory and are not stored or sent to an AI model.</p>`;
   const busy = msg => `<div class="card panel ra-busy" role="status"><span class="spin"></span><div><strong>${esc(msg)}</strong><p class="sec-sub">This usually takes a few seconds.</p></div></div>`;
   const tick = (ok, label) => `<div class="check${ok ? ' done' : ''}"><b><i data-lucide="${ok ? 'check-circle-2' : 'circle-dashed'}" class="i"></i>${esc(label)}</b><span>${ok ? 'Found' : 'Not found'}</span></div>`;
+  const catalogSkills = () => NexPath.api.catalog.skills || [];
 
   function result(r) {
-    const cats = Object.keys(r.skills || {});
-    const total = cats.reduce((n, c) => n + r.skills[c].length, 0);
-    const skills = total ? cats.map(c => `<div class="skillgroup"><h3>${esc(c)}</h3><div class="chips">${r.skills[c].map(s => `<span class="chip">${esc(s)}</span>`).join('')}</div></div>`).join('')
-      : `<div class="empty"><p>We didn't recognize any skills from our list. Add a clear Skills section with the tools and languages you use, then analyze again.</p></div>`;
+    const skills = r.skills || {}, evidence = r.evidence || [];
+    const total = evidence.filter(item => item.status === 'present').length;
+    const groups = Object.keys(skills);
+    const groupsHtml = groups.map(category => `<div class="skillgroup"><h3>${esc(category)}</h3><div class="chips">${skills[category].map(name => {
+      const item = evidence.find(row => row.name === name && row.status === 'present');
+      return item ? `<button class="chip skill-remove" type="button" data-remove-skill="${esc(item.skillId)}" aria-label="Remove ${esc(name)} from supplied evidence" title="Remove ${esc(name)}"><span>${esc(name)}</span><i data-lucide="x" class="i"></i></button>` : `<span class="chip">${esc(name)}</span>`;
+    }).join('')}</div></div>`).join('');
+    const options = catalogSkills().map(item => `<option value="${esc(item.skillId)}">${esc(item.name)} · ${esc(item.category)}</option>`).join('');
     const when = new Date(r.analyzedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-    const C = r.contact || {};
-    return `<section class="card panel"><div class="panel-head" style="margin:0"><div class="stat" style="padding:0"><div class="stat-ico ok"><i data-lucide="file-check" class="i"></i></div><div><div class="val" style="font-size:17px">${esc(r.fileName)}</div><p>Analyzed ${when} · ${r.wordCount} words · ${total} skills found</p></div></div>
+    const summaryLine = r.fileName === 'Learner-provided skills'
+      ? `Learner-provided evidence · Updated ${when} · ${total} skills`
+      : `Analyzed ${when} · ${r.wordCount || 0} words · ${total} skills in your evidence`;
+    const contact = r.contact || {};
+    const evidenceList = evidence.map(item => `<li><b>${esc(item.name)}</b><small>${item.source === 'learner' ? 'Added by you' : `Resume evidence · ${Math.round((item.confidence || 0) * 100)}% confidence`}</small>${item.evidence ? `<blockquote>${esc(item.evidence)}</blockquote>` : ''}</li>`).join('');
+    return `<section class="card panel"><div class="panel-head" style="margin:0"><div class="stat" style="padding:0"><div class="stat-ico ok"><i data-lucide="file-check" class="i"></i></div><div><div class="val" style="font-size:17px">${esc(r.fileName)}</div><p>${summaryLine}</p></div></div>
       <div style="display:flex;gap:8px"><button class="btn" data-ra="replace"><i data-lucide="refresh-cw" class="i"></i>Analyze another</button><button class="btn" data-ra="remove"><i data-lucide="trash-2" class="i"></i>Remove</button></div></div></section>
-      <div class="grid2 ra-grid"><section class="card panel"><div class="panel-head"><div><h2>Skills found</h2><p class="sec-sub">Grouped by category.</p></div></div>${skills}</section>
-      <section class="card panel"><div class="panel-head"><div><h2>Resume checklist</h2><p class="sec-sub">Sections and contact details we detected.</p></div></div>
-      <div class="checks two">${Object.entries(SECTIONS).map(([k, [l]]) => tick(r.sections?.[k], l)).join('')}${tick(C.email, 'Email')}${tick(C.phone, 'Phone')}${tick(C.linkedin, 'LinkedIn')}${tick(C.github, 'GitHub')}</div></section></div>
-      <p class="ra-note"><i data-lucide="info" class="i"></i>Skills are matched against a built-in list. Sections are detected by their headings or by the content they contain. AI-powered analysis will replace this later.</p>
-      ${api.lastText ? `<details class="ra-dbg"><summary>What we read from your file</summary><pre class="ra-pre">${esc(api.lastText.slice(0, 2500))}</pre></details>` : ''}
-      <input type="file" id="ra-file" accept=".pdf,.docx,.txt" hidden>`;
+      <div class="grid2 ra-grid"><section class="card panel"><div class="panel-head"><div><h2>Review your skills</h2><p class="sec-sub">Remove incorrect detections or add a skill you want to include.</p></div></div>
+      ${groupsHtml || '<p class="sec-sub">No catalog skills were found. You can add skills below.</p>'}
+      <div class="form" style="margin-top:14px"><div class="field wide"><label for="ra-add-skill">Add a skill</label><select id="ra-add-skill"><option value="">Choose a catalog skill</option>${options}</select></div></div><button class="btn" type="button" data-ra="add-skill">Add selected skill</button>
+      <details style="margin-top:18px"><summary>Evidence and source details</summary><ul class="ra-evidence">${evidenceList || '<li>No skill evidence yet.</li>'}</ul></details></section>
+      <section class="card panel"><div class="panel-head"><div><h2>Resume checklist</h2><p class="sec-sub">Only these section/contact checks are retained.</p></div></div>
+      <div class="checks two">${Object.entries(SECTION_LABELS).map(([key, label]) => tick(r.sections?.[key], label)).join('')}${tick(contact.email, 'Email')}${tick(contact.phone, 'Phone')}${tick(contact.linkedin, 'LinkedIn')}${tick(contact.github, 'GitHub')}</div></section></div>
+      <p class="ra-note"><i data-lucide="info" class="i"></i>These are text matches, not a judgment of your ability. Missing means “not found in the supplied evidence.” Edit the list to correct it before comparing roles.</p><input type="file" id="ra-file" accept=".pdf,.docx,.txt" hidden>`;
   }
 
-  const view = () => { const r = storage.get('resume'); return `<div><h1>Resume analyzer</h1><p class="sub">Upload your resume to discover your professional strengths.</p></div><div id="ra-body">${r ? result(r) : drop()}</div>`; };
+  const view = () => { const r = storage.get('resume'); return `<div><h1>Resume analyzer</h1><p class="sub">Upload a resume or add skills manually to build your evidence profile.</p></div><div id="ra-body">${r ? result(r) : drop()}</div>`; };
+  function fail(message) {
+    const existing = storage.get('resume');
+    $('#ra-body').innerHTML = existing ? `<p class="ra-err" role="alert">${esc(message)}</p>${result(existing)}` : drop(message);
+    icons(); bind();
+  }
 
-  function fail(msg) { toast(msg, 'error'); $('#ra-body').innerHTML = drop(msg); icons(); bind(); }
   async function handle(file) {
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     if (!['pdf', 'docx', 'txt'].includes(ext)) return fail('Upload a PDF, DOCX or TXT file.');
     if (file.size > MAX) return fail('That file is over 5 MB. Upload a smaller version.');
-    $('#ra-body').innerHTML = busy('Reading your resume…'); icons();
+    $('#ra-body').innerHTML = busy('Uploading and analyzing your resume…'); icons();
     try {
-      const text = await extract(file, ext);
-      if (text.trim().length < 50) return fail('We couldn’t find text in that file. If it’s a scanned image, export a text-based PDF instead.');
-      api.lastText = text;
-      $('#ra-body strong').textContent = 'Finding your skills…';
-      const res = await api.analyzer(text, file);
-      NexPath.setResume({ fileName: file.name, analyzedAt: new Date().toISOString(), ...res });
-      toast('Resume analyzed.', 'success');
-    } catch (e) { console.error(e); fail('We couldn’t read that file. Check your connection and try again, or upload a different format.'); }
+      const analysis = await NexPath.api.analyzeResume(file);
+      NexPath.setResume(analysis);
+      toast('Resume analyzed. Review the detected skills before comparing.', 'success');
+    } catch (error) { fail(error.message || 'We couldn’t analyze that file. Check the file and try again.'); }
   }
+
+  function saveEditedResume(r, message) {
+    storage.set('resume', r);
+    storage.set('match', null);
+    NexPath.logActivity('analysis', message);
+    toast(message, 'success');
+  }
+
   function bind() {
-    const input = $('#ra-file'), z = $('#drop');
+    const input = $('#ra-file'), zone = $('#drop');
     if (input) input.onchange = () => input.files[0] && handle(input.files[0]);
-    if (z) {
-      ['dragenter', 'dragover'].forEach(t => z.addEventListener(t, e => { e.preventDefault(); z.classList.add('over'); }));
-      ['dragleave', 'drop'].forEach(t => z.addEventListener(t, e => { e.preventDefault(); z.classList.remove('over'); }));
-      z.addEventListener('drop', e => e.dataTransfer.files[0] && handle(e.dataTransfer.files[0]));
+    if (zone) {
+      ['dragenter', 'dragover'].forEach(type => zone.addEventListener(type, event => { event.preventDefault(); zone.classList.add('over'); }));
+      ['dragleave', 'drop'].forEach(type => zone.addEventListener(type, event => { event.preventDefault(); zone.classList.remove('over'); }));
+      zone.addEventListener('drop', event => event.dataTransfer.files[0] && handle(event.dataTransfer.files[0]));
     }
-    document.querySelectorAll('[data-ra]').forEach(b => b.onclick = () => {
-      if (b.dataset.ra === 'replace') return input.click();
-      const name = (storage.get('resume') || {}).fileName;
-      storage.set('resume', null); NexPath.logActivity('resume', `Removed resume “${name}”`); toast('Resume removed.', 'success');
+    document.querySelectorAll('[data-ra]').forEach(button => button.onclick = () => {
+      if (button.dataset.ra === 'replace') return input?.click();
+      if (button.dataset.ra === 'remove') {
+        const name = (storage.get('resume') || {}).fileName;
+        storage.set('resume', null); storage.set('match', null);
+        NexPath.logActivity('resume', `Removed resume “${name}”`); toast('Resume evidence removed.', 'success'); return;
+      }
+      if (button.dataset.ra === 'add-skill') {
+        const select = $('#ra-add-skill'), skill = catalogSkills().find(item => item.skillId === select?.value);
+        if (!skill) return toast('Choose a skill from the catalog first.', 'error');
+        const r = storage.get('resume') || { fileName: 'Learner-provided skills', analyzedAt: new Date().toISOString(), skills: {}, evidence: [], sections: {}, contact: {}, wordCount: 0, catalogVersion: NexPath.api.catalog.catalogVersion };
+        if ((r.evidence || []).some(item => item.skillId === skill.skillId && item.status === 'present')) return toast('That skill is already included.', 'info');
+        r.skills[skill.category] = [...new Set([...(r.skills[skill.category] || []), skill.name])];
+        r.evidence = [...(r.evidence || []), { skillId: skill.skillId, name: skill.name, status: 'present', confidence: 1, evidence: 'Added by the learner; not detected in resume text.', source: 'learner' }];
+        saveEditedResume(r, `Added ${skill.name} to learner-provided skills`); return;
+      }
+    });
+    document.querySelectorAll('[data-remove-skill]').forEach(button => button.onclick = () => {
+      const id = button.dataset.removeSkill, r = storage.get('resume'); if (!r) return;
+      const item = (r.evidence || []).find(row => row.skillId === id); if (!item) return;
+      r.evidence = r.evidence.filter(row => row.skillId !== id);
+      r.skills = Object.fromEntries(Object.entries(r.skills || {}).map(([category, names]) => [category, names.filter(name => name !== item.name)]).filter(([, names]) => names.length));
+      saveEditedResume(r, `Removed ${item.name} from supplied evidence`);
     });
   }
-  const api = { analyzer: defaultAnalyzer, view, bind };
-  return api;
+  return { view, bind };
 })();
 
 </script>
 <script>
-/* Phase 2 — Skill Analysis (rule-based). Compares resume skills with a built-in reference list per role.
-   Replace ROLES / compute() with a backend call later; the view only needs { have, miss } for core and nice. */
+/* Role comparison and scoring are served by the canonical backend catalog. */
 NexPath.skillAnalysis = (() => {
   const { storage, esc } = NexPath;
   const $ = s => document.querySelector(s);
-  const ROLES = {
-    'Full-stack developer': { match: /./, core: ['HTML', 'CSS', 'JavaScript', 'React', 'Node.js', 'SQL', 'REST API', 'Git'], nice: ['TypeScript', 'MongoDB', 'PostgreSQL', 'Docker', 'AWS', 'Agile', 'Communication'] },
-    'Frontend developer': { match: /front/i, core: ['HTML', 'CSS', 'JavaScript', 'React', 'Git', 'REST API'], nice: ['TypeScript', 'Tailwind CSS', 'Redux', 'Next.js', 'Figma', 'Communication'] },
-    'Backend developer': { match: /back/i, core: ['Node.js', 'SQL', 'REST API', 'PostgreSQL', 'Git', 'Docker'], nice: ['Redis', 'MongoDB', 'AWS', 'Kubernetes', 'CI/CD', 'Linux'] },
-    'Data analyst': { match: /analy/i, core: ['Python', 'SQL', 'Excel', 'Pandas', 'Data Analysis', 'Data Visualization', 'Statistics'], nice: ['Tableau', 'Power BI', 'NumPy', 'Matplotlib', 'Communication'] },
-    'Data scientist / ML engineer': { match: /scien|machine|\bml\b|\bai\b/i, core: ['Python', 'Machine Learning', 'Pandas', 'NumPy', 'Scikit-learn', 'Statistics', 'SQL'], nice: ['Deep Learning', 'TensorFlow', 'PyTorch', 'NLP', 'Computer Vision', 'Docker', 'AWS'] },
-    'DevOps / cloud engineer': { match: /devops|cloud|sre/i, core: ['Linux', 'Git', 'Docker', 'Kubernetes', 'AWS', 'CI/CD'], nice: ['Terraform', 'Jenkins', 'Azure', 'Google Cloud', 'Python'] },
+  const pendingKeys = new Set();
+  let syncedKey = '', failedKey = '', profileQuery = null, resolving = false, syncError = '';
+  const roles = () => NexPath.api.catalog.roles || [];
+  const names = () => roles().map(role => role.title);
+  const roleByChoice = choice => roles().find(role => role.roleId === choice || role.title === choice);
+  const currentRoleRecord = () => {
+    const selected = roleByChoice(storage.get('skillRole'));
+    if (selected) return selected;
+    const resolved = NexPath.api.profileResolution;
+    return resolved?.status === 'resolved' && resolved.role ? resolved.role : null;
   };
-  const NAMES = Object.keys(ROLES);
-  const detect = role => NAMES.slice(1).concat(NAMES[0]).find(n => ROLES[n].match.test(role || '')) || NAMES[0];
-  const currentRole = () => { const s = storage.get('skillRole'); return ROLES[s] ? s : detect(NexPath.profile.get().role); };
+  const currentRole = () => currentRoleRecord()?.title || roles()[0]?.title || '';
 
-  function compute(name) {
-    const r = storage.get('resume') || {};
-    const mine = Object.values(r.skills || {}).flat(), set = new Set(mine.map(s => s.toLowerCase()));
-    const split = list => ({ have: list.filter(s => set.has(s.toLowerCase())), miss: list.filter(s => !set.has(s.toLowerCase())) });
-    const core = split(ROLES[name].core), nice = split(ROLES[name].nice);
-    const listed = new Set([...ROLES[name].core, ...ROLES[name].nice].map(s => s.toLowerCase()));
-    return { core, nice, extra: mine.filter(s => !listed.has(s.toLowerCase())), pct: Math.round(core.have.length / ROLES[name].core.length * 100) };
-  }
-  /* Keeps the Career Match card on the overview in step with this analysis. */
-  function sync() {
-    const r = storage.get('resume'), m = storage.get('match');
-    if (!r) { if (m) storage.set('match', null); return; }
-    const role = currentRole(), res = compute(role);
-    if (!m || m.score !== res.pct || m.role !== role) storage.set('match', { score: res.pct, role, basis: 'Core skill coverage' });
+  function compute(name = currentRole()) {
+    const role = roleByChoice(name) || currentRoleRecord();
+    const empty = { matched: [], missing: [] };
+    const match = storage.get('match');
+    const evidence = (storage.get('resume')?.evidence || []).filter(item => item.status === 'present');
+    const currentKey = role ? role.roleId + ':' + fingerprint(evidence) : '';
+    const active = role && match?.roleId === role.roleId && syncedKey === currentKey ? match : null;
+    const core = active?.required || empty, nice = active?.preferred || empty;
+    const known = new Set([...(role?.requiredSkills || []), ...(role?.preferredSkills || [])].map(item => item.skillId));
+    const extra = evidence.filter(item => !known.has(item.skillId)).map(item => item.name);
+    return {
+      core: { have: core.matched.map(item => item.name), miss: core.missing.map(item => item.name), matched: core.matched, missing: core.missing },
+      nice: { have: nice.matched.map(item => item.name), miss: nice.missing.map(item => item.name), matched: nice.matched, missing: nice.missing },
+      extra, pct: active?.score || 0, roleId: role?.roleId,
+      pending: !!role && syncedKey !== currentKey,
+      requiredTotal: role?.requiredSkills.length || 0, preferredTotal: role?.preferredSkills.length || 0,
+    };
   }
 
-  const chips = (a, cls) => a.length ? `<div class="chips">${a.map(s => `<span class="chip ${cls}">${esc(s)}</span>`).join('')}</div>` : '';
-  const group = (title, g) => `<div class="skillgroup"><h3>${title}</h3>${chips(g.have, 'have') + chips(g.miss, 'miss') || '<p class="sec-sub">None listed.</p>'}</div>`;
+  function fingerprint(evidence) {
+    return JSON.stringify(evidence.filter(item => item.status === 'present').map(item => [item.skillId, item.status, item.source || 'resume', item.evidence || '']).sort((a, b) => a[0].localeCompare(b[0])));
+  }
+
+  async function sync() {
+    if (!NexPath.api.connected) return;
+    const query = NexPath.profile.get().role || '';
+    if (query !== profileQuery && !resolving) {
+      profileQuery = query; resolving = true;
+      try { NexPath.api.setProfileResolution(await NexPath.api.resolveRole(query)); syncedKey = ''; failedKey = ''; NexPath.emit('change'); }
+      catch { /* The explicit role selector remains available if resolution fails. */ }
+      finally { resolving = false; }
+    }
+    const role = currentRoleRecord(); if (!role) return;
+    const previousMatch = storage.get('match');
+    if (previousMatch && previousMatch.roleId !== role.roleId) storage.set('match', null);
+    const evidence = (storage.get('resume')?.evidence || []).filter(item => item.status === 'present');
+    const key = role.roleId + ':' + fingerprint(evidence);
+    if (syncedKey === key || pendingKeys.has(key) || failedKey === key) return;
+    pendingKeys.add(key);
+    try {
+      const result = await NexPath.api.compareRole(role.roleId);
+      const latestRole = currentRoleRecord();
+      const latestEvidence = (storage.get('resume')?.evidence || []).filter(item => item.status === 'present');
+      if (!latestRole || latestRole.roleId + ':' + fingerprint(latestEvidence) !== key) return;
+      storage.set('match', result);
+      syncedKey = key; failedKey = ''; syncError = '';
+      NexPath.emit('change');
+    } catch (error) { syncError = error.message; failedKey = key; NexPath.emit('change'); }
+    finally { pendingKeys.delete(key); }
+  }
+
+  const chips = (entries, cls) => entries.length ? `<div class="chips">${entries.map(item => `<span class="chip ${cls}" title="${esc(item.source === 'learner' ? 'Added by you' : item.evidence || '')}">${esc(item.name)}${item.source === 'learner' ? '<small> · You</small>' : ''}</span>`).join('')}</div>` : '';
+  const group = (title, data) => `<div class="skillgroup"><h3>${title}</h3>${chips(data.matched, 'have')}${chips(data.missing, 'miss') || (!data.matched.length ? '<p class="sec-sub">No skills listed.</p>' : '')}</div>`;
 
   function view() {
-    const head = `<div><h1>Skill analysis</h1><p class="sub">See how your skills line up with the role you're aiming for.</p></div>`;
-    if (!storage.get('resume')) return head + `<div class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="radar" class="i"></i></div><p>Analyze your resume first. We'll compare the skills we find with your target role.</p><button class="btn btn-primary" data-go="resume"><i data-lucide="file-up" class="i"></i>Analyze resume</button></div></div>`;
-    const role = currentRole(), x = compute(role), target = NexPath.profile.get().role;
-    const note = target && detect(target) === role && !storage.get('skillRole') ? `Matched to your target role “${esc(target)}”.` : '';
+    const head = `<div><h1>Skill analysis</h1><p class="sub">Compare learner-provided evidence with a versioned role catalog.</p></div>`;
+    const role = currentRoleRecord();
+    if (!role) {
+      const resolution = NexPath.api.profileResolution;
+      const message = resolution?.status === 'ambiguous'
+        ? `“${esc(resolution.query)}” matches more than one role. Choose the role you mean.`
+        : resolution?.status === 'unmatched' && resolution.query
+          ? `“${esc(resolution.query)}” did not match a catalog role. Choose the closest role below.`
+          : 'Choose a role to explore. You can start without a resume.';
+      return head + `<section class="card panel"><h2>Choose a target role</h2><p class="sec-sub" role="status">${message}</p><select class="sel" id="sa-role" aria-label="Target role"><option value="">Choose a role</option>${roles().map(item => `<option value="${esc(item.roleId)}">${esc(item.title)}</option>`).join('')}</select><p class="ra-note">You can add a resume or learner-provided skills later. No resume is required to explore a role.</p></section>`;
+    }
+    const x = compute(role.title), resolution = NexPath.api.profileResolution;
+    const hasManualSelection = !!roleByChoice(storage.get('skillRole'));
+    const roleNote = !hasManualSelection && resolution?.query && resolution.status !== 'resolved'
+      ? `<p class="sec-sub" role="status">${resolution.status === 'ambiguous' ? `“${esc(resolution.query)}” could mean several roles. Choose the role you mean from the catalog.` : `We couldn’t match “${esc(resolution.query)}” to a catalog role. Choose the closest role below.`}</p>`
+      : !hasManualSelection && resolution?.status === 'resolved' ? `<p class="sec-sub">Matched your target to ${esc(role.title)}.</p>` : '<p class="sec-sub">Choose a role from the catalog.</p>';
+    const note = syncError ? `<p class="ra-err" role="alert">Couldn’t update this comparison: ${esc(syncError)} <button type="button" class="link" data-retry-match>Retry</button></p>` : x.pending ? '<p class="sec-sub" role="status">Updating comparison…</p>' : '';
+    const resumeNote = storage.get('resume') ? '' : `<p class="ra-note">No resume needed. Add skills manually or explore the role with an empty evidence list. “Not found” means not found in supplied evidence; it is not a claim about your ability. <button class="link" data-go="resume">Add skills or upload a resume</button></p>`;
     const next = x.core.miss.slice(0, 3);
-    return head + `<section class="card panel"><div class="panel-head"><div><h2>Compare against</h2><p class="sec-sub">${note || 'Pick the role you want to compare with.'}</p></div>
-      <select class="sel" id="sa-role" aria-label="Target role">${NAMES.map(n => `<option${n === role ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div class="pct"><strong>${x.pct}%</strong><div class="bar" role="progressbar" aria-valuenow="${x.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${x.pct}%"></i></div></div>
-      <p class="sec-sub">You have ${x.core.have.length} of ${ROLES[role].core.length} core skills for this role.</p></section>
-      <div class="grid2 ra-grid"><section class="card panel"><h2 style="margin-bottom:14px">Core skills</h2>${group('Have and missing', x.core)}</section>
-      <section class="card panel"><h2 style="margin-bottom:14px">Nice to have</h2>${group('Have and missing', x.nice)}</section></div>
-      <section class="card panel"><h2>What to learn next</h2>${next.length ? `<ol class="next">${next.map(s => `<li><b>${esc(s)}</b><span>Core skill for ${esc(role.toLowerCase())}s, missing from your resume.</span></li>`).join('')}</ol>` : `<p class="sec-sub" style="margin-top:6px">You cover every core skill on our list. Look at the nice-to-have skills next.</p>`}
-      ${x.extra.length ? `<h3 class="sa-h">Other skills on your resume</h3>${chips(x.extra, '')}` : ''}</section>
-      <p class="ra-note"><i data-lucide="info" class="i"></i>Based on a built-in reference list for each role, not live job-market data. Missing means we didn't find it on your resume, so add it there if you have it.</p>`;
+    return head + `<section class="card panel"><div class="panel-head"><div><h2>Compare against</h2>${roleNote}</div>
+      <select class="sel" id="sa-role" aria-label="Target role">${roles().map(item => `<option value="${esc(item.roleId)}"${item.roleId === role.roleId ? ' selected' : ''}>${esc(item.title)}</option>`).join('')}</select></div>
+      <div class="pct"><strong>${x.pct}%</strong><div class="bar" role="progressbar" aria-label="Required skill evidence coverage" aria-valuenow="${x.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${x.pct}%"></i></div></div>
+      <p class="sec-sub">Required skills found in your supplied evidence: ${x.core.have.length} of ${x.requiredTotal}. This is checklist coverage, not hiring probability.</p>${note}</section>
+      <div class="grid2 ra-grid"><section class="card panel"><h2 style="margin-bottom:14px">Required skills</h2>${group('Found in evidence / not found', x.core)}</section>
+      <section class="card panel"><h2 style="margin-bottom:14px">Preferred skills</h2>${group('Found in evidence / not found', x.nice)}</section></div>
+      <section class="card panel"><h2>What to learn next</h2>${next.length ? `<ol class="next">${next.map(skill => `<li><b>${esc(skill)}</b><span>Required for ${esc(role.title)}; not found in supplied evidence.</span></li>`).join('')}</ol>` : '<p class="sec-sub" style="margin-top:6px">No required skill gaps were found in the current evidence.</p>'}
+      ${x.extra.length ? `<h3 class="sa-h">Other catalog skills in your evidence</h3><div class="chips">${x.extra.map(skill => `<span class="chip">${esc(skill)}</span>`).join('')}</div>` : ''}</section>
+      <p class="ra-note"><i data-lucide="info" class="i"></i>Catalog ${esc(role.catalogVersion)} · ${esc(role.source)}. Unknown skill IDs never affect the score. Prerequisites are included in the catalog for roadmap planning.</p>${resumeNote}`;
   }
+
   function bind() {
-    const sel = $('#sa-role'); if (!sel) return;
-    sel.onchange = () => { storage.set('skillRole', sel.value); NexPath.logActivity('analysis', `Compared your skills with ${sel.value}`); };
+    const select = $('#sa-role'); if (!select) return;
+    select.onchange = () => {
+      const role = roleByChoice(select.value); if (!role) return;
+      storage.set('skillRole', role.title); storage.set('match', null); syncedKey = ''; failedKey = '';
+      NexPath.logActivity('analysis', `Compared skills with ${role.title}`);
+    };
+    document.querySelectorAll('[data-retry-match]').forEach(button => button.onclick = () => { syncedKey = ''; failedKey = ''; syncError = ''; void sync(); });
   }
-  return { view, bind, sync, compute, currentRole, names: NAMES };
+  return { view, bind, sync, compute, currentRole, names, roles };
 })();
 
 </script>
-<script>
-/* Phase 3 — Career Roadmap (rule-based). Builds staged steps from the Skill Analysis gaps.
-   Progress is real: completed steps / total steps, saved per role. Swap build() for a backend/AI planner later. */
-NexPath.roadmap = (() => {
+<script>NexPath.roadmap = (() => {
   const { storage, esc } = NexPath;
   const SA = () => NexPath.skillAnalysis;
   const PROJECT = {
@@ -730,7 +777,7 @@ NexPath.roadmap = (() => {
   function build(role) {
     const x = SA().compute(role), stages = [];
     const all = chunk(x.core.miss, 3);
-    all.forEach((g, i) => stages.push({ title: 'Close core gaps' + (all.length > 1 ? ` · part ${i + 1}` : ''), desc: 'Core skills for this role that we didn’t find on your resume.',
+    all.forEach((g, i) => stages.push({ title: 'Close required skill gaps' + (all.length > 1 ? ` · part ${i + 1}` : ''), desc: 'Required catalog skills not found in the evidence you supplied.',
       steps: g.map(s => ({ id: 'skill-' + s, title: `Learn ${s}`, detail: 'Cover the fundamentals, then use it in a small hands-on exercise.', skill: s })) }));
     stages.push({ title: 'Build proof', desc: 'A project shows employers you can apply your skills.', steps: [{ id: 'project', title: 'Build a portfolio project', detail: PROJECT[role] || PROJECT['Full-stack developer'] }] });
     if (x.nice.miss.length) stages.push({ title: 'Stand out', desc: 'Nice-to-have skills that set you apart.', steps: x.nice.miss.slice(0, 4).map(s => ({ id: 'nice-' + s, title: `Pick up ${s}`, detail: 'Learn the basics and use it in your project.', skill: s })) });
@@ -743,7 +790,7 @@ NexPath.roadmap = (() => {
 
   function view() {
     const head = `<div><h1>Career roadmap</h1><p class="sub">A step-by-step plan to close your skill gaps.</p></div>`;
-    if (!storage.get('resume')) return head + `<div class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="route" class="i"></i></div><p>Analyze your resume first. Your roadmap is built from the skills you already have and the ones your target role needs.</p><button class="btn btn-primary" data-go="resume"><i data-lucide="file-up" class="i"></i>Analyze resume</button></div></div>`;
+    if (!storage.get('resume')) return head + `<div class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="route" class="i"></i></div><p>Add resume or learner-provided skill evidence first. Your roadmap uses the required and preferred catalog skills not found in that evidence.</p><button class="btn btn-primary" data-go="resume"><i data-lucide="file-up" class="i"></i>Add skill evidence</button></div></div>`;
     const role = SA().currentRole(), { x, stages } = build(role), done = storage.get('roadmapDone', {});
     const steps = stages.flatMap(s => s.steps), n = steps.filter(s => done[role + '|' + s.id]).length, pct = Math.round(n / steps.length * 100);
     let num = 0;
@@ -932,11 +979,11 @@ NexPath.help = (() => {
   const SUPPORT_EMAIL = '';
   const PREFIX = 'nexpath:';
   const FAQ = [
-    ['How does the Resume Analyzer work?', 'It reads your PDF, DOCX or TXT file in your browser, then matches the text against a built-in list of skills and looks for common sections (Education, Projects, Skills and so on) and contact details. It is rule-based, not AI.'],
-    ['Is my resume uploaded anywhere?', 'No. The file is read on your device and never sent to the API. NexPath saves only the extracted skills, checklist results, filename and word count in the server database.'],
-    ['Why is a skill I have marked as missing?', 'Skill matching uses a built-in list of roughly 90 skills, so a skill outside that list won’t be found. Make sure it appears clearly in a Skills section of your resume, then analyze it again.'],
-    ['What does “core skill coverage” mean?', 'It is the share of a role’s core skills that we found on your resume, for example 4 of 7 is 57%. The core skills come from a built-in reference list for each role, not live job-market data. It is not a prediction of your chances of getting a job.'],
-    ['How is the Career Match card calculated?', 'It shows the same core skill coverage as the Skill Analysis page, for the role you selected there. It updates when you re-analyze your resume or change the role.'],
+    ['How does the Resume Analyzer work?', 'The API reads PDF, DOCX or TXT files in memory, extracts catalog skill evidence and checks common sections and contact details. It uses rules, not AI. The raw file and extracted text are not stored.'],
+    ['Is my resume uploaded or sent to an AI model?', 'The file is uploaded to the NexPath API for transient parsing. The original file and raw text are not stored or sent to a model. Extracted skill evidence, checklist results, filename and word count are saved in your session.'],
+    ['Why is a skill marked not found?', 'NexPath only counts catalog skills present in supplied evidence. Not found does not mean you lack the skill. Add it yourself if the parser missed it, or remove a detection that is wrong.'],
+    ['What does “required skill coverage” mean?', 'It is the share of a role’s required catalog skills found in your supplied evidence, for example 4 of 7 is 57%. The starter catalog is curated by NexPath, is not live job-market data, and is not a prediction of your chances of getting a job.'],
+    ['How is the Career Match card calculated?', 'It shows required skill evidence coverage from the canonical API catalog, for the role you selected in Skill Analysis. It updates when you edit evidence or change roles.'],
     ['How do I change the role I’m compared with?', 'Open Skill Analysis and pick a role from the dropdown. By default NexPath uses the target role in your profile when it matches one of the built-in roles.'],
     ['How does the Career Roadmap work?', 'It turns your missing core and nice-to-have skills into stages with steps you can tick off. When you re-analyze your resume and a skill now appears, that step drops out and your progress is recalculated.'],
     ['How do I turn on the AI Career Mentor and Mock Interviewer?', 'These features will be enabled after the server-side model provider is integrated. Do not paste a provider key into the browser.'],
@@ -1159,8 +1206,8 @@ NexPath.calendar = (() => {
   }
   function matchCard() {
     const m = storage.get('match');
-    return m && m.score != null ? statCard({ icon: 'target', label: 'Career match', value: m.score + '%', text: m.role ? `Core skill coverage for ${m.role}.` : 'Your career compatibility.', ok: true })
-      : statCard({ icon: 'target', label: 'Career match', value: '—', text: 'Complete your first analysis to see your career compatibility.' });
+    return m && m.score != null ? statCard({ icon: 'target', label: 'Career match', value: m.score + '%', text: m.role ? `Required skill evidence coverage for ${m.role}.` : 'Required skill evidence coverage.' , ok: true })
+      : statCard({ icon: 'target', label: 'Career match', value: '—', text: 'Choose a role to see required skill evidence coverage.' });
   }
   function profileSection() {
     const p = P.get(), c = P.completion(p);

@@ -54,6 +54,7 @@ class SkillEvidence(BaseModel):
     status: Literal["present", "missing", "uncertain"]
     confidence: float | None = Field(default=None, ge=0, le=1)
     evidence: Annotated[str, Field(max_length=500)] | None = None
+    source: Literal["resume", "learner"] = "resume"
 
 
 class ResumeAnalysis(BaseModel):
@@ -62,13 +63,15 @@ class ResumeAnalysis(BaseModel):
     fileName: Annotated[str, Field(min_length=1, max_length=120)]
     analyzedAt: datetime
     skills: dict[Annotated[str, Field(min_length=1, max_length=80)], list[Annotated[str, Field(max_length=120)]]]
+    evidence: list[SkillEvidence] = Field(default_factory=list, max_length=200)
     sections: dict[str, bool] = Field(default_factory=dict)
     contact: dict[str, bool] = Field(default_factory=dict)
     wordCount: int | None = Field(default=None, ge=0)
+    catalogVersion: Annotated[str, Field(min_length=1, max_length=80)] = "2026.1"
 
 
 class PrototypeSkillMatch(BaseModel):
-    """Current browser analyzer result, retained until Phase 1 owns scoring in the API."""
+    """Legacy phase-0 match shape accepted only to migrate previously saved sessions."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -83,18 +86,64 @@ class RoleSummary(BaseModel):
     roleId: Annotated[str, Field(min_length=1, max_length=80)]
     title: Annotated[str, Field(min_length=1, max_length=160)]
     domain: Annotated[str, Field(min_length=1, max_length=160)]
-    sourceVersion: Annotated[str, Field(min_length=1, max_length=80)]
+    aliases: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(default_factory=list)
+    requiredSkills: list["CatalogSkill"]
+    preferredSkills: list["CatalogSkill"]
+    catalogVersion: Annotated[str, Field(min_length=1, max_length=80)]
+    source: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class CatalogSkill(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    skillId: Annotated[str, Field(min_length=1, max_length=80)]
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    category: Annotated[str, Field(min_length=1, max_length=80)]
+    aliases: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(default_factory=list)
+    prerequisites: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(default_factory=list)
+
+
+class CatalogResponse(BaseModel):
+    catalogVersion: str
+    source: str
+    roles: list[RoleSummary]
+    skills: list[CatalogSkill]
+
+
+class RoleResolutionMatch(BaseModel):
+    roleId: str
+    title: str
+
+
+class RoleResolution(BaseModel):
+    status: Literal["resolved", "ambiguous", "unmatched"]
+    query: str
+    role: RoleSummary | None = None
+    matches: list[RoleResolutionMatch] = Field(default_factory=list)
+
+
+class SkillMatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    roleId: Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class SkillGroupMatch(BaseModel):
+    matched: list[SkillEvidence] = Field(default_factory=list)
+    missing: list[SkillEvidence] = Field(default_factory=list)
 
 
 class SkillMatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    roleId: Annotated[str, Field(min_length=1, max_length=80)]
+    roleId: str
+    role: str
     score: int = Field(ge=0, le=100)
-    matched: list[SkillEvidence] = Field(default_factory=list)
-    missing: list[SkillEvidence] = Field(default_factory=list)
-    basis: Literal["checklist_coverage"] = "checklist_coverage"
-    catalogVersion: Annotated[str, Field(min_length=1, max_length=80)]
+    required: SkillGroupMatch
+    preferred: SkillGroupMatch
+    basis: Literal["required_skill_coverage"] = "required_skill_coverage"
+    catalogVersion: str
+    evidenceFingerprint: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
 class RoadmapStep(BaseModel):

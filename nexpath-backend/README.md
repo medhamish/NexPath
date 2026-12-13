@@ -38,17 +38,21 @@ The default frontend uses the API origin from the current page. When FastAPI ser
 
 ## Implemented API
 
-All routes except `POST /api/v1/session` require `Authorization: Bearer <token>`. Implemented application routes use the `/api/v1` prefix.
+State and resume-analysis routes require `Authorization: Bearer <token>`. Health, readiness, and read-only role catalog routes are public. Implemented application routes use the `/api/v1` prefix.
 
 | Method | Route | Purpose |
 |---|---|---|
 | GET | `/api/v1/health` | Process liveness |
 | GET | `/api/v1/ready` | PostgreSQL readiness |
 | POST | `/api/v1/session` | Create an anonymous browser session |
+| GET | `/api/v1/roles` | Read the versioned role and skill catalog |
+| GET | `/api/v1/roles/resolve?query=...` | Resolve a role/domain query or return ambiguous choices |
+| POST | `/api/v1/resumes/analyze` | Transient PDF/DOCX/TXT parsing and normalized evidence extraction |
+| POST | `/api/v1/matches` | Deterministic required/preferred skill comparison |
 | GET | `/api/v1/state` | Load allowlisted state for the session |
 | PUT | `/api/v1/state/{key}` | Save one typed state value |
 | DELETE | `/api/v1/state` | Delete all application state for the session |
 
-Provider settings and credentials are not valid state keys. The API returns errors as `{ "error": { "code", "message", "details" } }`.
+Resume uploads are capped at 5 MB. The original file and raw text are processed in memory and are not stored or sent to a model; only the learner-reviewable normalized summary is saved. Provider settings and credentials are not valid state keys. The API returns errors as `{ "error": { "code", "message", "details" } }`.
 
 Run automated tests from this directory with `python -m pytest tests` after installing `requirements-dev.txt`. The tests use an isolated SQLite database for route and contract checks; use PostgreSQL for migration and deployment verification.
