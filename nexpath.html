@@ -394,6 +394,7 @@ window.NexPath = (() => {
       state.set(key, value);
       if (apiReady) { dirty.set(key, value); void flushDirty(); }
     },
+    replace(key, value) { if (API_KEYS.includes(key)) { state.set(key, value); dirty.delete(key); } },
     clear() { state.clear(); dirty.clear(); clearLegacyState(); },
   };
   const listeners = {};
@@ -442,6 +443,12 @@ window.NexPath = (() => {
     async acceptRoadmap(planId) { return request(`/roadmaps/${encodeURIComponent(planId)}/accept`, { method: 'POST' }); },
     async editRoadmapStep(planId, stepId, value) { return request(`/roadmaps/${encodeURIComponent(planId)}/steps/${encodeURIComponent(stepId)}`, { method: 'PATCH', body: JSON.stringify(value) }); },
     async completeRoadmapStep(planId, stepId, completed) { return request(`/roadmaps/${encodeURIComponent(planId)}/steps/${encodeURIComponent(stepId)}/completion`, { method: 'PUT', body: JSON.stringify({ completed }) }); },
+    async mentorStatus() { return request('/mentor/status'); },
+    async sendMentorMessage(message, contextKeys) {
+      if (!await flushDirty()) throw new Error(syncError || 'Could not save your NexPath data. Retry before sending a mentor message.');
+      return request('/mentor/messages', { method: 'POST', body: JSON.stringify({ message, contextKeys }) });
+    },
+    async clearMentorConversation() { const result = await request('/mentor/conversation', { method: 'DELETE' }); storage.replace('mentorChat', []); return result; },
     get catalog() { return catalog; },
     get profileResolution() { return profileResolution; },
     setProfileResolution(value) { profileResolution = value; },
@@ -825,28 +832,26 @@ NexPath.skillAnalysis = (() => {
 
 </script>
 <script>
-/* AI UI helpers. Provider calls stay disabled until the server-side model adapter is implemented. */
+/* AI UI helpers. Model provider endpoints stay inside the backend configuration. */
 NexPath.ai = (() => {
   const { esc } = NexPath;
   const $ = s => document.querySelector(s);
-  const configured = () => false;
+  let status = null, statusError = '', statusLoading = false, statusRequest = null;
+  const configured = feature => feature !== 'interview' && !!status?.available;
   async function chat() { throw new Error('AI features will be enabled after the server-side model provider is configured. No browser key is needed.'); }
-
-  /* What the model is told about the student: profile + extracted skills + gaps. Never the raw resume text. */
-  function context() {
-    const p = NexPath.profile.get(), r = storage.get('resume'), L = [];
-    if (p.name) L.push('Name: ' + p.name);
-    const edu = [p.degree, p.branch].filter(Boolean).join(' in ');
-    if (edu || p.college) L.push(`Education: ${edu}${p.college ? ' at ' + p.college : ''}${p.year ? ', ' + p.year : ''}${p.gradYear ? ', graduating ' + p.gradYear : ''}`);
-    if (p.interests) L.push('Career interests: ' + p.interests);
-    if (p.role) L.push('Target role: ' + p.role);
-    if (r) {
-      Object.entries(r.skills || {}).forEach(([c, s]) => L.push(`Skills (${c}): ${s.join(', ')}`));
-      const role = NexPath.skillAnalysis.currentRole(), x = NexPath.skillAnalysis.compute(role);
-      L.push(`Compared against: ${role}`, `Core skills present: ${x.core.have.join(', ') || 'none'}`, `Core skills missing: ${x.core.miss.join(', ') || 'none'}`);
-    } else L.push('Resume: not analyzed yet.');
-    return L.join('\n') || 'No profile information yet.';
+  async function refreshStatus(force = false) {
+    if (statusRequest) return statusRequest;
+    if (status && !force) return status;
+    statusLoading = true; statusError = '';
+    NexPath.emit('change');
+    statusRequest = NexPath.api.mentorStatus().then(value => { status = value; return value; })
+      .catch(error => { statusError = error.message; throw error; })
+      .finally(() => { statusLoading = false; statusRequest = null; NexPath.emit('change'); });
+    return statusRequest;
   }
+
+  /* The retired browser-key chat path is disabled. Mentor context is assembled on the backend per message. */
+  function context() { return 'Mock interviewer context is not available until Phase 4.'; }
 
   /* ---- shared chat UI helpers ---- */
   const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^(?:- |\* |• )(.+)$/gm, '<li>$1</li>').replace(/(?:<li>.*<\/li>\n?)+/g, m => '<ul>' + m.replace(/\n/g, '') + '</ul>').replace(/\n/g, '<br>');
@@ -863,55 +868,85 @@ NexPath.ai = (() => {
     t.focus({ preventScroll: true });
   }
   const scroll = () => { const l = $('.chat-log'); if (l) l.scrollTop = l.scrollHeight; };
-  const notice = what => `<div class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="plug-zap" class="i"></i></div><p>${esc(what)} will be available after the server-side AI provider is configured. Provider credentials are never entered in this browser.</p><button class="btn btn-primary" data-go="settings"><i data-lucide="settings" class="i"></i>View AI status</button></div></div>`;
+  const notice = (what, message = '') => `<div class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="plug-zap" class="i"></i></div><p>${esc(message || `${what} is unavailable right now.`)}</p>${what.includes('Mock Interviewer') ? '<p>Mock interviews are planned for Phase 4.</p>' : ''}<button class="btn" data-mstatus>Check model status</button><button class="btn btn-primary" data-go="settings"><i data-lucide="settings" class="i"></i>View AI status</button></div></div>`;
 
   /* ---- Settings page ---- */
   function settingsView() {
-    return `<section class="card panel"><div class="panel-head"><div><h2>AI features</h2><p class="sec-sub">Career Mentor and Mock Interviewer use a server-managed model provider.</p></div><span class="chip">Not enabled yet</span></div>
-      <div class="empty"><div class="stat-ico"><i data-lucide="shield-check" class="i"></i></div><p>The provider adapter will be added in a later implementation phase. You do not need to paste an API key or configure a proxy here.</p></div></section>
-      <p class="ra-note"><i data-lucide="lock" class="i"></i>Provider secrets stay on the server. The browser does not send profile data to an AI provider in this phase.</p>`;
+    const label = statusLoading ? 'Checking' : status?.available ? 'Ready' : status?.status === 'disabled' ? 'Disabled' : status ? 'Unavailable' : 'Not checked';
+    const message = status?.message || statusError || 'Check the local model connection to see whether the mentor is ready.';
+    return `<section class="card panel"><div class="panel-head"><div><h2>Local AI model</h2><p class="sec-sub">Career Mentor uses the server-managed Ollama provider.</p></div><span class="chip">${esc(label)}</span></div>
+      <p>${esc(message)}</p><p class="sec-sub">Configured model: ${esc(status?.modelId || 'Qwen3 4B (qwen3:4b)')}</p><button class="btn" data-mstatus>Refresh model status</button></section>
+      <p class="ra-note"><i data-lucide="lock" class="i"></i>The browser sends messages to NexPath only. It never receives the Ollama endpoint or provider credentials. Mentor context is selected per message.</p>
+      <section class="card panel"><h2>Conversation retention</h2><p class="sec-sub">The server keeps the latest 20 mentor messages (10 exchanges) in this anonymous session. Clear the conversation or delete all saved data at any time. Your data export includes this history.</p></section>`;
   }
-  function settingsBind() {}
-  return { chat, configured, context, md, bubble, typing, errBox, composer, wire, scroll, notice, settingsView, settingsBind };
+  async function checkStatusWithFeedback() {
+    try {
+      const latest = await refreshStatus(true);
+      NexPath.toast(latest.message, latest.available ? 'success' : 'info');
+    } catch (error) { NexPath.toast(error.message, 'error'); }
+  }
+  function settingsBind() {
+    document.querySelectorAll('[data-mstatus]').forEach(button => button.onclick = () => { void checkStatusWithFeedback(); });
+    if (!status && !statusLoading) void refreshStatus().catch(() => {});
+  }
+  return { chat, configured, context, md, bubble, typing, errBox, composer, wire, scroll, notice, settingsView, settingsBind,
+    refreshStatus, get status() { return status; }, get statusError() { return statusError; }, get statusLoading() { return statusLoading; } };
 })();
 
 </script>
 <script>
-/* Phase 5 — AI Career Mentor. Chat history is saved locally (last 60 messages). */
+/* Phase 3 — AI Career Mentor. Messages and bounded history are stored by the backend. */
 NexPath.mentor = (() => {
   const { storage } = NexPath, ai = NexPath.ai, $ = s => document.querySelector(s);
-  const SYSTEM = `You are NexPath's AI Career Mentor, guiding a student or early-career learner. Use the student context below to give specific, practical advice about skills, resumes, projects, learning order, and career choices.
-Rules: be warm and concise (under 180 words unless asked for more). Prefer short paragraphs or bullet lists. Never invent statistics, salaries, job-market data, company facts or guarantees; if you are unsure, say so. If context is missing, say what's missing and suggest which NexPath tool to use (Resume Analyzer, Skill Analysis, Career Roadmap, Mock Interviewer). Do not claim to have seen the student's resume file; you only have the summary below.`;
   const SUGGEST = ['What should I focus on first?', 'How can I improve my resume?', 'Explain my skill gaps', 'What projects should I build?'];
-  let busy = false, err = '';
+  const CONTEXT = [
+    ['role', 'Target role', 'Share a canonical role title only.'],
+    ['skills', 'Skill summary', 'Share skill names and status, without resume text or evidence excerpts.'],
+    ['roadmap', 'Roadmap', 'Share the current plan summary and next incomplete steps.'],
+  ];
+  let busy = false, err = '', pendingText = '', pendingContext = [], selectedContext = new Set();
   const load = () => storage.get('mentorChat', []);
-  const save = c => storage.set('mentorChat', c.slice(-60));
-
-  function view() {
-    const head = `<div><h1>AI career mentor</h1><p class="sub">Personal guidance based on your profile and skills.</p></div>`;
-    if (!ai.configured()) return head + ai.notice('the AI Career Mentor');
-    const chat = load(), pending = chat.length && chat[chat.length - 1].role === 'user';
-    const intro = `<div class="msg ai">Hi${NexPath.profile.get().name ? ' ' + NexPath.esc(NexPath.profile.get().name.split(' ')[0]) : ''}! I can see your profile and skill analysis. Ask me anything about your career.</div><div class="sugg">${SUGGEST.map(s => `<button data-sg="${NexPath.esc(s)}">${s}</button>`).join('')}</div>`;
-    return head + `<section class="card chat"><div class="chat-log" id="m-log" aria-live="polite">${chat.length ? chat.map(ai.bubble).join('') : intro}${pending ? (err ? ai.errBox(err, 'data-mt="retry"') : ai.typing) : ''}</div>${ai.composer('m-in', 'Ask about your career…', pending && !err)}</section>
-      ${chat.length ? '<div><button class="btn" data-mt="clear"><i data-lucide="eraser" class="i"></i>Clear conversation</button></div>' : ''}`;
-  }
-  function send(text) { const c = load(); c.push({ role: 'user', content: text }); save(c); err = ''; NexPath.emit('change'); }
-  async function run() {
-    const chat = load(); if (busy || !chat.length || chat[chat.length - 1].role !== 'user') return;
-    busy = true; err = '';
+  async function run(text = pendingText, contextKeys = [...selectedContext]) {
+    if (busy || !text) return;
+    pendingText = text; pendingContext = contextKeys; busy = true; err = ''; NexPath.emit('change');
     try {
-      const msgs = chat.slice(-20); while (msgs.length && msgs[0].role !== 'user') msgs.shift();
-      const reply = await ai.chat({ system: SYSTEM + '\n\nStudent context:\n' + ai.context(), messages: msgs.map(({ role, content }) => ({ role, content })) });
-      chat.push({ role: 'assistant', content: reply }); save(chat);
-    } catch (e) { err = e.message; }
+      const response = await NexPath.api.sendMentorMessage(text, pendingContext);
+      storage.replace('mentorChat', response.conversation);
+      pendingText = '';
+      NexPath.logActivity('analysis', 'Used the AI Career Mentor');
+    } catch (error) { err = error.message; }
     busy = false; NexPath.emit('change');
   }
+
+  function view() {
+    const head = `<div class="panel-head"><div><h1>AI career mentor</h1><p class="sub">Practical, AI-assisted guidance for your career and learning.</p></div><span class="chip">AI-assisted</span></div>`;
+    const ready = ai.configured('mentor');
+    const statusMessage = ai.statusLoading ? 'Checking local model status…' : ai.status?.message || ai.statusError || 'Check whether the local mentor model is ready.';
+    const statusLabel = ai.statusLoading ? 'Checking' : ai.status?.status === 'model_missing' ? 'Model downloading or not installed' : ai.status?.status || 'Not checked';
+    const statusCard = !ready ? `<section class="card panel" role="status" aria-live="polite"><div class="panel-head"><h2>Local model: ${NexPath.esc(statusLabel)}</h2></div><p>${NexPath.esc(statusMessage)}</p><button class="btn" data-mstatus>${ai.statusLoading ? 'Checking…' : ai.status ? 'Refresh model status' : 'Check model status'}</button></section>` : '';
+    const chat = load(), display = pendingText ? [...chat, { role: 'user', content: pendingText }] : chat;
+    const intro = `<div class="msg ai">Hi! I’m NexPath’s AI-assisted career mentor. Select what you want to share for this message, or ask a general career-learning question.</div>${ready ? `<div class="sugg">${SUGGEST.map(s => `<button data-sg="${NexPath.esc(s)}">${NexPath.esc(s)}</button>`).join('')}</div>` : ''}`;
+    const contextControls = CONTEXT.map(([key, title, detail]) => `<label class="check" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-m-context="${key}" ${selectedContext.has(key) ? 'checked' : ''}><span><b>${title}</b><small class="sec-sub" style="display:block">${detail}</small></span></label>`).join('');
+    return head + statusCard + `<section class="card panel"><h2>Choose context for your message</h2><p class="sec-sub">Only checked learner data is attached; the latest conversation text is also sent for continuity. The app does not attach your name, college, raw resume text, or evidence excerpts.</p><div class="checks two">${contextControls}</div></section>
+      <section class="card chat"><div class="chat-log" id="m-log" aria-live="polite">${display.length ? display.map(ai.bubble).join('') : intro}${pendingText && busy ? ai.typing : ''}${err ? ai.errBox(err, 'data-mt="retry"') : ''}</div>${ai.composer('m-in', 'Ask about your career…', busy || !ready)}</section>
+      ${chat.length || pendingText ? '<div><button class="btn" data-mt="clear" ' + (busy ? 'disabled' : '') + '><i data-lucide="eraser" class="i"></i>Clear conversation</button></div>' : ''}
+      <p class="ra-note"><i data-lucide="info" class="i"></i>History is stored in your NexPath session and limited to the latest 20 messages. Export it from Help &amp; Support, clear it here, or delete all saved data.</p>`;
+  }
   function bind() {
+    document.querySelectorAll('[data-mstatus]').forEach(button => button.onclick = () => { void ai.checkStatusWithFeedback(); });
+    if (!ai.status && !ai.statusLoading) void ai.refreshStatus().catch(() => {});
+    document.querySelectorAll('[data-m-context]').forEach(input => input.onchange = () => {
+      if (input.checked) selectedContext.add(input.dataset.mContext); else selectedContext.delete(input.dataset.mContext);
+    });
     if (!$('#m-log')) return;
-    ai.wire('m-in', send); ai.scroll();
-    document.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => send(b.dataset.sg));
-    document.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => { if (b.dataset.mt === 'retry') { err = ''; run(); NexPath.emit('change'); } else { save([]); err = ''; NexPath.emit('change'); } });
-    const c = load(); if (c.length && c[c.length - 1].role === 'user' && !err) run();
+    ai.wire('m-in', text => void run(text)); ai.scroll();
+    document.querySelectorAll('[data-sg]').forEach(button => button.onclick = () => void run(button.dataset.sg));
+    document.querySelectorAll('[data-mt]').forEach(button => button.onclick = async () => {
+      if (button.dataset.mt === 'retry') return void run(pendingText, pendingContext);
+      if (!confirm('Clear the saved mentor conversation from this session?')) return;
+      try { await NexPath.api.clearMentorConversation(); err = ''; pendingText = ''; NexPath.emit('change'); }
+      catch (error) { NexPath.toast(error.message, 'error'); }
+    });
   }
   return { view, bind };
 })();
@@ -930,7 +965,7 @@ Candidate context:\n${ai.context()}`;
 
   function view() {
     const head = `<div><h1>Mock interviewer</h1><p class="sub">Practice with an AI interviewer and get feedback on every answer.</p></div>`;
-    if (!ai.configured()) return head + ai.notice('the Mock Interviewer');
+    if (!ai.configured('interview')) return head + ai.notice('Mock Interviewer');
     const s = get();
     if (!s) {
       const roles = NexPath.skillAnalysis.names, cur = NexPath.skillAnalysis.currentRole();
@@ -999,8 +1034,8 @@ NexPath.help = (() => {
     ['How is the Career Match card calculated?', 'It shows required skill evidence coverage from the canonical API catalog, for the role you selected in Skill Analysis. It updates when you edit evidence or change roles.'],
     ['How do I change the role I’m compared with?', 'Open Skill Analysis and pick a role from the dropdown. By default NexPath uses the target role in your profile when it matches one of the built-in roles.'],
     ['How does the Career Roadmap work?', 'It turns your missing core and nice-to-have skills into stages with steps you can tick off. When you re-analyze your resume and a skill now appears, that step drops out and your progress is recalculated.'],
-    ['How do I turn on the AI Career Mentor and Mock Interviewer?', 'These features will be enabled after the server-side model provider is integrated. Do not paste a provider key into the browser.'],
-    ['The AI says it can’t connect or returns an error. What should I check?', 'AI requests are not enabled in this phase. Your profile and progress can still be saved while the FastAPI server and PostgreSQL database are available.'],
+    ['How do I turn on the AI Career Mentor?', 'Enable NEXPATH_ENABLE_LOCAL_MODEL in the backend .env file and start Docker Compose with the ai profile. The first start downloads the local model. You never need to paste a provider key into this browser. Mock interviews are planned for Phase 4.'],
+    ['The AI says it can’t connect or returns an error. What should I check?', 'Open Settings to check the local model status. Make sure Ollama is running and the configured model download completed. Your profile and progress remain available while the mentor is offline.'],
     ['Where is my data stored?', 'Profile and learning data are saved in PostgreSQL for this anonymous browser session. The session token stays in this browser tab so the app can load your data after a refresh. Export your data before closing the tab or clearing browser session data.'],
   ];
   const act = () => storage.get('activity', []);

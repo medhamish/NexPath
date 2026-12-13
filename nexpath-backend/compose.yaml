@@ -36,7 +36,10 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://nexpath:${POSTGRES_PASSWORD:-nexpath-local-dev}@postgres:5432/nexpath
       NEXPATH_ENABLE_LOCAL_MODEL: ${NEXPATH_ENABLE_LOCAL_MODEL:-0}
-      NEXPATH_MODEL: ${NEXPATH_MODEL:-qwen3:4b}
+      NEXPATH_MODEL_PROVIDER: ${NEXPATH_MODEL_PROVIDER:-ollama}
+      NEXPATH_MODEL: ${NEXPATH_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
+      NEXPATH_MODEL_TIMEOUT_SECONDS: ${NEXPATH_MODEL_TIMEOUT_SECONDS:-120}
+      NEXPATH_MENTOR_REQUESTS_PER_MINUTE: ${NEXPATH_MENTOR_REQUESTS_PER_MINUTE:-8}
       OLLAMA_BASE_URL: http://ollama:11434
     ports:
       - "${API_PORT:-8000}:8000"
@@ -78,7 +81,7 @@ services:
     image: ollama/ollama:latest
     profiles: ["ai"]
     entrypoint: ["/bin/sh", "-c"]
-    command: ["until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull ${NEXPATH_MODEL:-qwen3:4b}"]
+    command: ["until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull ${NEXPATH_MODEL:-qwen3:4b-instruct-2507-q4_K_M}"]
     environment:
       OLLAMA_HOST: http://ollama:11434
     depends_on:

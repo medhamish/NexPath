@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
@@ -22,6 +22,12 @@ class StateKey(StrEnum):
     TASKS = "tasks"
     MENTOR_CHAT = "mentorChat"
     INTERVIEW = "interview"
+
+
+class MentorContextKey(StrEnum):
+    ROLE = "role"
+    SKILLS = "skills"
+    ROADMAP = "roadmap"
 
 
 class StudentProfile(BaseModel):
@@ -268,22 +274,47 @@ class MentorMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     role: Literal["user", "assistant"]
-    content: Annotated[str, Field(min_length=1, max_length=8_000)]
+    content: Annotated[str, Field(min_length=1, max_length=2_000)]
+    createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    contextKeys: list[MentorContextKey] = Field(default_factory=list, max_length=3)
+    modelId: Annotated[str, Field(max_length=160)] | None = None
+    promptVersion: Annotated[str, Field(max_length=80)] | None = None
+    schemaVersion: Annotated[str, Field(max_length=80)] | None = None
 
 
 class MentorRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    message: Annotated[str, Field(min_length=1, max_length=4_000)]
-    contextKeys: list[StateKey] = Field(default_factory=list, max_length=10)
+    message: Annotated[str, Field(min_length=1, max_length=1_500)]
+    contextKeys: list[MentorContextKey] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="after")
+    def context_keys_are_unique(self) -> "MentorRequest":
+        if len(self.contextKeys) != len(set(self.contextKeys)):
+            raise ValueError("contextKeys must not contain duplicates.")
+        return self
 
 
 class MentorResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    answer: Annotated[str, Field(min_length=1, max_length=8_000)]
-    resourceIds: list[Annotated[str, Field(max_length=80)]] = Field(default_factory=list, max_length=20)
+    answer: Annotated[str, Field(min_length=1, max_length=2_000)]
     modelId: Annotated[str, Field(min_length=1, max_length=160)]
+    promptVersion: Annotated[str, Field(min_length=1, max_length=80)]
+    schemaVersion: Annotated[str, Field(min_length=1, max_length=80)]
+    contextKeys: list[MentorContextKey] = Field(max_length=3)
+    conversation: list[MentorMessage] = Field(max_length=20)
+
+
+class MentorStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["ollama"]
+    status: Literal["disabled", "ready", "model_missing", "unavailable"]
+    enabled: bool
+    available: bool
+    modelId: Annotated[str | None, Field(max_length=160)] = None
+    message: Annotated[str, Field(min_length=1, max_length=300)]
 
 
 class InterviewFeedback(BaseModel):

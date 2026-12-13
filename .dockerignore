@@ -1,0 +1,13 @@
+.git
+.venv
+**/.venv
+__pycache__
+**/__pycache__
+.pytest_cache
+**/.pytest_cache
+node_modules
+**/node_modules
+.env
+**/.env
+*.db
+*.py[cod]

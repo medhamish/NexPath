@@ -39,6 +39,14 @@ Implemented endpoints are under `/api/v1`. The API version is independent of the
 - `GET /api/v1/roadmaps/current?roleId=...` reads the latest non-superseded plan; `GET /api/v1/roadmaps/history?roleId=...` returns saved versions. Replanning carries step completion state and timestamps forward when stable step IDs remain.
 - Calendar tasks remain available through the `tasks` state key and are mirrored to `calendar_tasks`; roadmap-linked tasks must reference an existing plan step in the same anonymous session.
 
+## AI Career Mentor
+
+- `GET /api/v1/mentor/status` requires the anonymous session token and reports `disabled`, `unavailable`, `model_missing`, or `ready`. It reports the provider/model status and an actionable message without returning the configured local endpoint.
+- `POST /api/v1/mentor/messages` accepts `{ "message": "...", "contextKeys": ["role", "skills", "roadmap"] }`. The message is limited to 1,500 characters; there can be no more than three distinct context keys. Context is opt-in per message. `role` sends a resolved catalog role, `skills` sends canonical names/status and a bounded comparison summary without evidence excerpts, and `roadmap` sends the current plan summary and up to eight next steps. Names, college, raw resume text, and evidence excerpts are never sent.
+- The backend sends at most the latest eight conversation messages, caps prompt and generated output sizes, applies a 35-second default provider timeout, and permits eight requests per minute per session by default. Provider and validation failures are returned as safe typed errors; prompt text and provider response bodies are not logged.
+- The response contains the answer, model/prompt/schema versions, selected context keys, and the bounded persisted conversation. The mentor history in the existing `mentorChat` state is limited to the latest 20 messages (10 exchanges), included in `/api/v1/state` export, and cleared by `DELETE /api/v1/mentor/conversation` or `DELETE /api/v1/state`.
+- `NEXPATH_MODEL_PROVIDER` currently selects `ollama`; `NEXPATH_MODEL`, `OLLAMA_BASE_URL`, `NEXPATH_MODEL_TIMEOUT_SECONDS`, and `NEXPATH_MENTOR_REQUESTS_PER_MINUTE` are server-side settings. Do not add the Ollama endpoint or provider secrets to frontend configuration.
+
 | Key | Shape / rule |
 |---|---|
 | `profile` | Required strings `name`, `college`, `degree`, `branch`, `year`, `gradYear`, `interests`, and `role`; `weeklyHours` defaults to 5 and accepts 0.5–80; optional `targetDate` or `targetWeeks` (1–260) may be supplied, but not both. |

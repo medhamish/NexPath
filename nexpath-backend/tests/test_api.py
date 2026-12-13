@@ -75,6 +75,7 @@ def test_openapi_describes_versioned_analysis_routes(client: TestClient) -> None
         "/api/v1/roadmaps/current", "/api/v1/roadmaps/history", "/api/v1/roadmaps/generate",
         "/api/v1/roadmaps/{plan_id}/accept", "/api/v1/roadmaps/{plan_id}/steps/{step_id}",
         "/api/v1/roadmaps/{plan_id}/steps/{step_id}/completion",
+        "/api/v1/mentor/status", "/api/v1/mentor/messages", "/api/v1/mentor/conversation",
     } <= paths.keys()
 
 

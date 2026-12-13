@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.errors import ApiError
 from app.catalog import ROLES, SKILLS, resolve_skill
 from app.models import AppState, CalendarTaskRecord, RoadmapPlanRecord, RoadmapStepRecord
-from app.schemas import CalendarTask, PrototypeSkillMatch, ResumeAnalysis, SkillEvidence, SkillMatch, StateKey, StudentProfile
+from app.schemas import CalendarTask, MentorMessage, PrototypeSkillMatch, ResumeAnalysis, SkillEvidence, SkillMatch, StateKey, StudentProfile
 
 
 def validate_value(key: StateKey, value: Any) -> Any:
@@ -81,6 +81,15 @@ def validate_value(key: StateKey, value: Any) -> Any:
             return [CalendarTask.model_validate(item).model_dump(mode="json") for item in value]
         except (ValidationError, TypeError) as exc:
             raise ApiError(422, "invalid_state", "Calendar task data is invalid.") from exc
+
+    if key == StateKey.MENTOR_CHAT:
+        try:
+            if not isinstance(value, list):
+                raise ValueError("Mentor history must be a list.")
+            value = value[-20:]
+            return [MentorMessage.model_validate(item).model_dump(mode="json") for item in value]
+        except (ValidationError, TypeError, ValueError) as exc:
+            raise ApiError(422, "invalid_state", "Mentor conversation data is invalid or exceeds its retention limit.") from exc
 
     if key in {StateKey.RESUME, StateKey.MATCH, StateKey.INTERVIEW}:
         if value is not None and not isinstance(value, dict):
