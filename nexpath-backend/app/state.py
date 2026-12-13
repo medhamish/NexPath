@@ -8,8 +8,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.errors import ApiError
+from app.catalog import ROLES, SKILLS, resolve_skill
 from app.models import AppState
-from app.schemas import PrototypeSkillMatch, ResumeAnalysis, StateKey, StudentProfile
+from app.schemas import PrototypeSkillMatch, ResumeAnalysis, SkillEvidence, SkillMatch, StateKey, StudentProfile
 
 
 def validate_value(key: StateKey, value: Any) -> Any:
@@ -26,7 +27,34 @@ def validate_value(key: StateKey, value: Any) -> Any:
         if value is None:
             return None
         try:
-            return ResumeAnalysis.model_validate(value).model_dump(mode="json", exclude_none=True)
+            parsed = ResumeAnalysis.model_validate(value)
+            if not parsed.evidence:
+                for names in parsed.skills.values():
+                    for name in names:
+                        skill = resolve_skill(name)
+                        if skill:
+                            parsed.evidence.append(SkillEvidence(
+                                skillId=skill["skillId"], name=skill["name"], status="present",
+                                confidence=0.5,
+                                evidence="Imported from an earlier analysis; no source excerpt is available.",
+                                source="resume",
+                            ))
+            unknown = sorted({row.skillId for row in parsed.evidence} - SKILLS.keys())
+            if unknown:
+                raise ApiError(422, "invalid_state", "Resume evidence contains unknown catalog skill IDs.", [
+                    {"skillId": item} for item in unknown
+                ])
+            ids = [row.skillId for row in parsed.evidence]
+            if len(ids) != len(set(ids)):
+                raise ApiError(422, "invalid_state", "Resume evidence must contain at most one item per catalog skill.")
+            canonical_skills: dict[str, list[str]] = {}
+            for row in parsed.evidence:
+                catalog_skill = SKILLS[row.skillId]
+                row.name = catalog_skill["name"]
+                if row.status == "present":
+                    canonical_skills.setdefault(catalog_skill["category"], []).append(catalog_skill["name"])
+            parsed.skills = canonical_skills
+            return parsed.model_dump(mode="json", exclude_none=True)
         except ValidationError as exc:
             raise ApiError(422, "invalid_state", "Resume analysis data is invalid.", [
                 {"path": ".".join(map(str, item["loc"])), "message": item["msg"]}
@@ -37,7 +65,10 @@ def validate_value(key: StateKey, value: Any) -> Any:
         if value is None:
             return None
         try:
-            return PrototypeSkillMatch.model_validate(value).model_dump(mode="json", exclude_none=True)
+            try:
+                return SkillMatch.model_validate(value).model_dump(mode="json", exclude_none=True)
+            except ValidationError:
+                return PrototypeSkillMatch.model_validate(value).model_dump(mode="json", exclude_none=True)
         except ValidationError as exc:
             raise ApiError(422, "invalid_state", "Skill match data is invalid.", [
                 {"path": ".".join(map(str, item["loc"])), "message": item["msg"]}
@@ -53,8 +84,7 @@ def validate_value(key: StateKey, value: Any) -> Any:
     elif key == StateKey.NOTIFS_READ and not isinstance(value, bool):
         raise ApiError(422, "invalid_state", "State value for 'notifsRead' must be a boolean.")
     elif key == StateKey.SKILL_ROLE and value is not None and value not in {
-        "Full-stack developer", "Frontend developer", "Backend developer", "Data analyst",
-        "Data scientist / ML engineer", "DevOps / cloud engineer",
+        role["title"] for role in ROLES.values()
     }:
         raise ApiError(422, "invalid_state", "State value for 'skillRole' is not in the supported role catalog.")
     elif key == StateKey.ROADMAP_DONE and not isinstance(value, dict):
@@ -64,7 +94,20 @@ def validate_value(key: StateKey, value: Any) -> Any:
 
 def read_state(db: Session, session_id: UUID) -> dict[str, Any]:
     rows = db.scalars(select(AppState).where(AppState.session_id == session_id)).all()
-    return {row.key: row.value for row in rows}
+    state = {}
+    migrated = False
+    for row in rows:
+        value = row.value
+        if row.key == StateKey.RESUME.value and isinstance(value, dict):
+            normalized = validate_value(StateKey.RESUME, value)
+            if normalized != value:
+                row.value = normalized
+                value = normalized
+                migrated = True
+        state[row.key] = value
+    if migrated:
+        db.commit()
+    return state
 
 
 def write_state(db: Session, session_id: UUID, key: StateKey, value: Any) -> Any:
