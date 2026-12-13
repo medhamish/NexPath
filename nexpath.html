@@ -437,6 +437,11 @@ window.NexPath = (() => {
       if (!await flushDirty()) throw new Error(syncError || 'Could not save your evidence before comparing. Retry the connection.');
       return request('/matches', { method: 'POST', body: JSON.stringify({ roleId }) });
     },
+    async currentRoadmap(roleId) { if (!await flushDirty()) throw new Error(syncError || 'Could not save your profile before loading a roadmap.'); return request(`/roadmaps/current?roleId=${encodeURIComponent(roleId)}`); },
+    async generateRoadmap(roleId) { if (!await flushDirty()) throw new Error(syncError || 'Could not save your profile before generating a roadmap.'); return request('/roadmaps/generate', { method: 'POST', body: JSON.stringify({ roleId }) }); },
+    async acceptRoadmap(planId) { return request(`/roadmaps/${encodeURIComponent(planId)}/accept`, { method: 'POST' }); },
+    async editRoadmapStep(planId, stepId, value) { return request(`/roadmaps/${encodeURIComponent(planId)}/steps/${encodeURIComponent(stepId)}`, { method: 'PATCH', body: JSON.stringify(value) }); },
+    async completeRoadmapStep(planId, stepId, completed) { return request(`/roadmaps/${encodeURIComponent(planId)}/steps/${encodeURIComponent(stepId)}/completion`, { method: 'PUT', body: JSON.stringify({ completed }) }); },
     get catalog() { return catalog; },
     get profileResolution() { return profileResolution; },
     setProfileResolution(value) { profileResolution = value; },
@@ -491,17 +496,27 @@ NexPath.profile = (() => {
     { key: 'gradYear', label: 'Graduation year', type: 'number', ph: '2027' },
     { key: 'interests', label: 'Career interests', type: 'text', ph: 'AI, product design, fintech', hint: 'Separate with commas', wide: 1 },
     { key: 'role', label: 'Target job role', type: 'text', ph: 'Data Analyst', wide: 1 },
+    { key: 'weeklyHours', label: 'Learning time per week (hours)', type: 'number', ph: '5', default: '5', min: '0.5', max: '80', step: '0.5' },
+    { key: 'targetDate', label: 'Target date (optional)', type: 'date', optional: 1 },
+    { key: 'targetWeeks', label: 'Or target number of weeks (optional)', type: 'number', min: '1', max: '260', optional: 1 },
   ];
   const get = () => NexPath.storage.get('profile', {});
   const completion = (p = get()) => {
-    const done = FIELDS.filter(f => String(p[f.key] ?? '').trim()).length;
-    return { done, total: FIELDS.length, pct: Math.round(done / FIELDS.length * 100) };
+    const required = FIELDS.filter(f => !f.optional);
+    const done = required.filter(f => String(p[f.key] ?? (f.default || '')).trim()).length;
+    return { done, total: required.length, pct: Math.round(done / required.length * 100) };
   };
   function validate(v) {
     const e = {};
-    FIELDS.forEach(f => { if (!String(v[f.key] ?? '').trim()) e[f.key] = 'This field is required.'; });
+    FIELDS.forEach(f => { if (!f.optional && !String(v[f.key] ?? f.default ?? '').trim()) e[f.key] = 'This field is required.'; });
     const y = +v.gradYear, now = new Date().getFullYear();
     if (v.gradYear && (y < now - 1 || y > now + 8)) e.gradYear = `Enter a year between ${now - 1} and ${now + 8}.`;
+    const hours = Number(v.weeklyHours || 5);
+    if (!Number.isFinite(hours) || hours < 0.5 || hours > 80) e.weeklyHours = 'Enter 0.5 to 80 hours per week.';
+    const weeks = v.targetWeeks ? Number(v.targetWeeks) : null;
+    if (weeks !== null && (!Number.isInteger(weeks) || weeks < 1 || weeks > 260)) e.targetWeeks = 'Enter 1 to 260 weeks.';
+    if (v.targetDate && v.targetDate < new Date().toISOString().slice(0, 10)) e.targetDate = 'Choose today or a future date.';
+    if (v.targetDate && v.targetWeeks) { e.targetDate = 'Choose a date or a number of weeks, not both.'; e.targetWeeks = e.targetDate; }
     return e;
   }
   function save(v) {
@@ -515,7 +530,7 @@ NexPath.profile = (() => {
     form.innerHTML = FIELDS.map(f => {
       const input = f.type === 'select'
         ? `<select id="f-${f.key}" name="${f.key}"><option value="">Select…</option>${f.options.map(o => `<option ${p[f.key] === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
-        : `<input id="f-${f.key}" name="${f.key}" type="${f.type}" value="${NexPath.esc(p[f.key] ?? '')}" placeholder="${f.ph}" autocomplete="off">`;
+        : `<input id="f-${f.key}" name="${f.key}" type="${f.type}" ${f.min ? `min="${f.min}"` : ''} ${f.max ? `max="${f.max}"` : ''} ${f.step ? `step="${f.step}"` : ''} value="${NexPath.esc(p[f.key] ?? f.default ?? '')}" placeholder="${f.ph || ''}" autocomplete="off">`;
       return `<div class="field${f.wide ? ' wide' : ''}"><label for="f-${f.key}">${f.label}</label>${input}${f.hint ? `<small>${f.hint}</small>` : ''}<span class="err" id="e-${f.key}"></span></div>`;
     }).join('');
     m.hidden = false; document.body.classList.add('lock');
@@ -529,6 +544,9 @@ NexPath.profile = (() => {
     document.getElementById('profile-save').addEventListener('click', () => {
       const v = Object.fromEntries(new FormData(form));
       Object.keys(v).forEach(k => v[k] = v[k].trim());
+      v.weeklyHours = Number(v.weeklyHours || 5);
+      if (v.targetWeeks) v.targetWeeks = Number(v.targetWeeks); else delete v.targetWeeks;
+      if (!v.targetDate) delete v.targetDate;
       const errs = validate(v);
       FIELDS.forEach(f => {
         document.getElementById('e-' + f.key).textContent = errs[f.key] || '';
@@ -757,57 +775,52 @@ NexPath.skillAnalysis = (() => {
     };
     document.querySelectorAll('[data-retry-match]').forEach(button => button.onclick = () => { syncedKey = ''; failedKey = ''; syncError = ''; void sync(); });
   }
-  return { view, bind, sync, compute, currentRole, names, roles };
+  return { view, bind, sync, compute, currentRole, currentRoleRecord, names, roles };
 })();
 
 </script>
 <script>NexPath.roadmap = (() => {
-  const { storage, esc } = NexPath;
-  const SA = () => NexPath.skillAnalysis;
-  const PROJECT = {
-    'Full-stack developer': 'Build a task-tracker app with sign-in, a REST API and a database.',
-    'Frontend developer': 'Rebuild a real landing page as a responsive React app with interactive features.',
-    'Backend developer': 'Build and document a REST API with authentication and a PostgreSQL database.',
-    'Data analyst': 'Pick a public dataset, clean it, analyze it and present your findings in a dashboard.',
-    'Data scientist / ML engineer': 'Train and evaluate a model on a public dataset, then write up your method and results.',
-    'DevOps / cloud engineer': 'Containerize an app and deploy it with an automated CI/CD pipeline.',
-  };
-  const chunk = (a, n) => a.length ? [a.slice(0, n), ...chunk(a.slice(n), n)] : [];
-
-  function build(role) {
-    const x = SA().compute(role), stages = [];
-    const all = chunk(x.core.miss, 3);
-    all.forEach((g, i) => stages.push({ title: 'Close required skill gaps' + (all.length > 1 ? ` · part ${i + 1}` : ''), desc: 'Required catalog skills not found in the evidence you supplied.',
-      steps: g.map(s => ({ id: 'skill-' + s, title: `Learn ${s}`, detail: 'Cover the fundamentals, then use it in a small hands-on exercise.', skill: s })) }));
-    stages.push({ title: 'Build proof', desc: 'A project shows employers you can apply your skills.', steps: [{ id: 'project', title: 'Build a portfolio project', detail: PROJECT[role] || PROJECT['Full-stack developer'] }] });
-    if (x.nice.miss.length) stages.push({ title: 'Stand out', desc: 'Nice-to-have skills that set you apart.', steps: x.nice.miss.slice(0, 4).map(s => ({ id: 'nice-' + s, title: `Pick up ${s}`, detail: 'Learn the basics and use it in your project.', skill: s })) });
-    stages.push({ title: 'Get job-ready', desc: 'Put it all together.', steps: [
-      { id: 'resume', title: 'Update and re-analyze your resume', detail: 'Add new skills and project links, then run the Resume Analyzer again.', go: 'resume', goLabel: 'Open Resume Analyzer' },
-      { id: 'links', title: 'Publish your work', detail: 'Put your project on GitHub and link it from your resume and LinkedIn.' },
-      { id: 'interview', title: 'Practice interview questions', detail: 'Run a mock interview for this role and get feedback on each answer.', go: 'interview', goLabel: 'Start mock interview' }] });
-    return { x, stages };
-  }
-
+  const { storage, esc, api } = NexPath;
+  let plan = null, error = '', busy = false;
+  const head = `<div><h1>Career roadmap</h1><p class="sub">A step-by-step plan based on your skill evidence and learning schedule.</p></div>`;
   function view() {
-    const head = `<div><h1>Career roadmap</h1><p class="sub">A step-by-step plan to close your skill gaps.</p></div>`;
-    if (!storage.get('resume')) return head + `<div class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="route" class="i"></i></div><p>Add resume or learner-provided skill evidence first. Your roadmap uses the required and preferred catalog skills not found in that evidence.</p><button class="btn btn-primary" data-go="resume"><i data-lucide="file-up" class="i"></i>Add skill evidence</button></div></div>`;
-    const role = SA().currentRole(), { x, stages } = build(role), done = storage.get('roadmapDone', {});
-    const steps = stages.flatMap(s => s.steps), n = steps.filter(s => done[role + '|' + s.id]).length, pct = Math.round(n / steps.length * 100);
-    let num = 0;
-    return head + `<section class="card panel"><div class="panel-head"><div><h2>Roadmap for ${esc(role.toLowerCase())}</h2><p class="sec-sub">You already have ${x.core.have.length} core skill${x.core.have.length === 1 ? '' : 's'} for this role.</p></div><button class="btn" data-go="skills"><i data-lucide="repeat" class="i"></i>Change role</button></div>
-      <div class="pct"><strong>${pct}%</strong><div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div></div><p class="sec-sub">${n} of ${steps.length} steps completed.</p></section>
-      ${stages.map(st => `<section class="card panel rm-stage"><div class="rm-head"><span class="rm-num">${++num}</span><div><h2>${esc(st.title)}</h2><p class="sec-sub">${esc(st.desc)}</p></div></div><ul class="rm-steps">${st.steps.map(s => { const on = !!done[role + '|' + s.id]; return `<li class="${on ? 'on' : ''}"><button class="tick" role="checkbox" aria-checked="${on}" aria-label="Mark “${esc(s.title)}” as done" data-rm="${esc(s.id)}" data-title="${esc(s.title)}"><i data-lucide="check" class="i"></i></button><div><b>${esc(s.title)}</b><p>${esc(s.detail)}</p>${s.skill ? `<a class="link" href="https://www.youtube.com/results?search_query=${encodeURIComponent(s.skill + ' tutorial for beginners')}" target="_blank" rel="noopener">Find tutorials ↗</a>` : ''}${s.go ? `<button class="link" data-go="${s.go}">${esc(s.goLabel || 'Open')}</button>` : ''}</div></li>`; }).join('')}</ul></section>`).join('')}
-      <p class="ra-note"><i data-lucide="info" class="i"></i>This plan is generated from your skill gaps using built-in rules. Tutorial links are searches, not endorsements. AI-personalized roadmaps will come later.</p>`;
+    if (busy) return head + `<section class="card panel"><p>Loading your saved roadmap…</p></section>`;
+    if (error) return head + `<section class="card panel"><p>${esc(error)}</p><button class="btn btn-primary" data-rm-retry>Retry</button></section>`;
+    if (!plan) return head + `<section class="card panel"><p>Preparing a roadmap for your selected role…</p></section>`;
+    const steps = plan.steps || [], completed = steps.filter(s => s.completed).length;
+    return head + `<section class="card panel"><div class="panel-head"><div><h2>Roadmap for ${esc(plan.roleTitle)}</h2><p class="sec-sub">Version ${plan.version} · ${esc(plan.status)} · ${plan.weeklyHours} learning hours/week</p></div><button class="btn" data-act="edit-profile">Edit learning timeline</button></div>
+      <p class="sec-sub">${esc(plan.fitMessage)}</p><p class="sec-sub">Estimated ${plan.estimatedWeeks} weeks · ${plan.totalEffortMinMinutes}–${plan.totalEffortMaxMinutes} minutes · ${completed} of ${steps.length} steps completed</p>
+      ${plan.status === 'draft' ? `<div class="panel-head"><button class="btn" data-rm-regenerate>Regenerate plan</button><button class="btn btn-primary" data-rm-accept>Accept roadmap</button></div>` : `<p class="ra-note">Accepted plan · Generate a new version after updating your timeline or skill evidence.</p>`}</section>
+      <section class="card panel rm-stage"><h2>${plan.status === 'draft' ? 'Review and edit your plan' : 'Your learning steps'}</h2><ul class="rm-steps">${steps.map(s => `<li class="${s.completed ? 'on' : ''}"><button class="tick" role="checkbox" aria-checked="${s.completed}" aria-label="${s.completed ? 'Mark' : 'Complete'} ${esc(s.title)}" data-rm-step="${esc(s.stepId)}" ${plan.status !== 'accepted' ? 'disabled' : ''}><i data-lucide="check" class="i"></i></button><div><b>${esc(s.title)}</b><p>${esc(s.objective)}</p><p class="sec-sub">${s.effortMinMinutes}–${s.effortMaxMinutes} min · ${esc(s.priority)} · ${esc(s.completionCriteria)}</p><p class="sec-sub">Curated resources: ${(s.resources || []).map(r => esc(r.title)).join(', ')}</p>${plan.status === 'draft' ? `<button class="link" data-rm-edit="${esc(s.stepId)}">Edit time estimate</button>` : ''}</div></li>`).join('')}</ul></section>
+      <p class="ra-note"><i data-lucide="info" class="i"></i>Generated with deterministic rules from the role catalog. Resource references use the curated catalog; no external URLs are invented. AI draft generation will be added in the model integration phase.</p>`;
+  }
+  async function sync(force = false) {
+    if (busy) return;
+    busy = true; error = ''; NexPath.emit('change');
+    try {
+      const role = NexPath.skillAnalysis.currentRoleRecord?.()?.roleId || NexPath.api.catalog.roles[0]?.roleId;
+      if (!role) throw new Error('Choose a supported role before generating a roadmap.');
+      let latest = await api.currentRoadmap(role);
+      const p = NexPath.profile.get();
+      const scheduleChanged = latest && (latest.weeklyHours !== Number(p.weeklyHours || 5) || latest.targetDate !== (p.targetDate || null) || latest.targetWeeks !== (p.targetWeeks || null));
+      if (!latest || force || scheduleChanged) latest = await api.generateRoadmap(role);
+      plan = latest;
+    } catch (e) { error = e.message; }
+    finally { busy = false; NexPath.emit('change'); }
+  }
+  function isStale() {
+    const role = NexPath.skillAnalysis.currentRoleRecord()?.roleId;
+    const p = NexPath.profile.get();
+    return plan && (plan.roleId !== role || plan.weeklyHours !== Number(p.weeklyHours || 5) || plan.targetDate !== (p.targetDate || null) || plan.targetWeeks !== (p.targetWeeks || null));
   }
   function bind() {
-    document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
-      const k = SA().currentRole() + '|' + b.dataset.rm, d = storage.get('roadmapDone', {});
-      if (d[k]) delete d[k]; else d[k] = true;
-      storage.set('roadmapDone', d);
-      d[k] ? NexPath.logActivity('goal', `Completed roadmap step: ${b.dataset.title}`) : NexPath.emit('change');
-    });
+    document.querySelectorAll('[data-rm-retry],[data-rm-regenerate]').forEach(b => b.onclick = () => void sync(true));
+    const accept = document.querySelector('[data-rm-accept]'); if (accept) accept.onclick = async () => { try { plan = await api.acceptRoadmap(plan.planId); NexPath.emit('change'); } catch (e) { NexPath.toast(e.message, 'error'); } };
+    document.querySelectorAll('[data-rm-step]').forEach(b => b.onclick = async () => { try { plan = await api.completeRoadmapStep(plan.planId, b.dataset.rmStep, b.getAttribute('aria-checked') !== 'true'); const done = storage.get('roadmapDone', {}); const key = `${plan.roleId}|${b.dataset.rmStep}`; plan.steps.find(x => x.stepId === b.dataset.rmStep).completed ? done[key] = true : delete done[key]; storage.set('roadmapDone', done); NexPath.emit('change'); } catch (e) { NexPath.toast(e.message, 'error'); } });
+    document.querySelectorAll('[data-rm-edit]').forEach(b => b.onclick = async () => { const step = plan.steps.find(x => x.stepId === b.dataset.rmEdit); const min = prompt('Estimated minimum minutes:', step.effortMinMinutes); if (min === null) return; const max = prompt('Estimated maximum minutes:', step.effortMaxMinutes); if (max === null) return; try { plan = await api.editRoadmapStep(plan.planId, step.stepId, { effortMinMinutes: Number(min), effortMaxMinutes: Number(max) }); NexPath.emit('change'); } catch (e) { NexPath.toast(e.message, 'error'); } });
+    if (!busy && ((!plan && !error) || isStale())) void sync();
   }
-  return { view, bind, build };
+  return { view, bind, sync, setPlan(value) { if (plan?.planId === value.planId) plan = value; }, get plan() { return plan; } };
 })();
 
 </script>
@@ -1086,10 +1099,11 @@ NexPath.calendar = (() => {
   /* ---- modal ---- */
   function roadmapOptions(task) {
     try {
-      if (!storage.get('resume')) return task?.roadmapKey ? [[task.roadmapKey, task.title]] : [];
-      const role = NexPath.skillAnalysis.currentRole(), done = storage.get('roadmapDone', {});
-      const o = NexPath.roadmap.build(role).stages.flatMap(s => s.steps).filter(s => !done[role + '|' + s.id]).map(s => [role + '|' + s.id, s.title]);
-      if (task?.roadmapKey && !o.some(x => x[0] === task.roadmapKey)) o.unshift([task.roadmapKey, task.title]);
+      const roadmap = NexPath.roadmap.plan;
+      if (!roadmap || roadmap.status !== 'accepted') return task?.roadmapKey ? [[`${task.roadmapPlanId || ''}|${task.roadmapKey.split('|').pop()}`, task.title]] : [];
+      const o = roadmap.steps.filter(s => !s.completed).map(s => [`${roadmap.planId}|${s.stepId}`, s.title]);
+      const selected = task?.roadmapKey ? `${task.roadmapPlanId || ''}|${task.roadmapKey.split('|').pop()}` : '';
+      if (selected && !o.some(x => x[0] === selected)) o.unshift([selected, task.title]);
       return o;
     } catch { return []; }
   }
@@ -1109,7 +1123,7 @@ NexPath.calendar = (() => {
       <div class="field"><label for="tm-d">Date</label><input id="tm-d" name="date" type="date" value="${esc(v.date || '')}"><span class="err" id="tm-e-date"></span></div>
       <div class="field"><label for="tm-tm">Time (optional)</label><input id="tm-tm" name="time" type="time" value="${esc(v.time || '')}"></div>
       <div class="field"><label for="tm-c">Category</label><select class="sel" id="tm-c" name="cat" style="width:100%">${CATS.map(c => `<option${(v.cat || 'Study') === c ? ' selected' : ''}>${c}</option>`).join('')}</select></div>
-      ${opts.length ? `<div class="field"><label for="tm-r">Link to roadmap step</label><select class="sel" id="tm-r" name="roadmap" style="width:100%"><option value="">None</option>${opts.map(([k, t]) => `<option value="${esc(k)}"${task?.roadmapKey === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>` : ''}
+      ${opts.length ? `<div class="field"><label for="tm-r">Link to roadmap step</label><select class="sel" id="tm-r" name="roadmap" style="width:100%"><option value="">None</option>${opts.map(([k, t]) => `<option value="${esc(k)}"${task?.roadmapPlanId && k === `${task.roadmapPlanId}|${task.roadmapKey?.split('|').pop()}` ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>` : ''}
       <div class="field wide"><label for="tm-n">Notes (optional)</label><input id="tm-n" name="notes" maxlength="200" value="${esc(v.notes || '')}" autocomplete="off"></div>`;
     const r = $('#tm-r'); if (r) r.onchange = () => { const t = $('#tm-t'); if (r.value && !t.value.trim()) t.value = r.selectedOptions[0].textContent; };
     $('#task-modal').hidden = false; document.body.classList.add('lock'); NexPath.icons(); $('#tm-t').focus();
@@ -1119,7 +1133,8 @@ NexPath.calendar = (() => {
     const e = {}; if (!v.title) e.title = 'Give the task a name.'; if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date || '') || isNaN(parse(v.date))) e.date = 'Pick a date.';
     ['title', 'date'].forEach(k => { $('#tm-e-' + k).textContent = e[k] || ''; });
     if (e.title || e.date) return toast('Fix the highlighted fields to save.', 'error');
-    const all = tasks(), data = { title: v.title, date: v.date, time: v.time || '', cat: v.cat, notes: (v.notes || '').trim(), roadmapKey: v.roadmap || '' };
+    const all = tasks(), [roadmapPlanId, roadmapStep] = (v.roadmap || '|').split('|');
+    const data = { title: v.title, date: v.date, time: v.time || '', cat: v.cat, notes: (v.notes || '').trim(), roadmapKey: roadmapStep ? `${NexPath.roadmap.plan?.roleId || ''}|${roadmapStep}` : '', roadmapPlanId: roadmapPlanId || null };
     if (editing) { const t = all.find(x => x.id === editing); if (t) Object.assign(t, data); }
     else all.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), done: false, ...data });
     save(all); sel = v.date; cur = new Date(parse(v.date).getFullYear(), parse(v.date).getMonth(), 1);
@@ -1137,11 +1152,16 @@ NexPath.calendar = (() => {
       if (a === 'today') { const n = new Date(); cur = new Date(n.getFullYear(), n.getMonth(), 1); sel = ymd(n); }
       NexPath.emit('change');
     });
-    document.querySelectorAll('[data-tk]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('[data-tk]').forEach(b => b.onclick = async () => {
       const all = tasks(), t = all.find(x => x.id === b.dataset.id); if (!t) return;
       if (b.dataset.tk === 'edit') return openModal(t);
       if (b.dataset.tk === 'del') { save(all.filter(x => x !== t)); toast('Task deleted.', 'success'); return NexPath.emit('change'); }
-      t.done = !t.done; save(all);
+      t.done = !t.done;
+      if (t.roadmapPlanId && t.roadmapKey) {
+        try { NexPath.roadmap.setPlan(await NexPath.api.completeRoadmapStep(t.roadmapPlanId, t.roadmapKey.split('|').pop(), t.done)); }
+        catch (e) { t.done = !t.done; return NexPath.toast(e.message, 'error'); }
+      }
+      save(all);
       if (t.roadmapKey) { const rd = storage.get('roadmapDone', {}); t.done ? rd[t.roadmapKey] = true : delete rd[t.roadmapKey]; storage.set('roadmapDone', rd); }
       t.done ? NexPath.logActivity('goal', `Completed task: ${t.title}`) : NexPath.emit('change');
     });

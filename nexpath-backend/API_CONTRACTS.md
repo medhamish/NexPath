@@ -30,9 +30,18 @@ Implemented endpoints are under `/api/v1`. The API version is independent of the
 - A state value is limited to 100 KB. The path key is a typed allowlist; unknown keys are rejected.
 - `ai` and `prefs` are not server state keys. Provider secrets are never accepted. Theme and reduced-motion preferences remain browser presentation settings.
 
+## Timeline-aware roadmaps
+
+- The profile's `weeklyHours` defaults to 5 and accepts 0.5–80. Learners may provide `targetDate` or `targetWeeks` (1–260), or omit both. Dates in the past and specifying both horizon fields are rejected.
+- `POST /api/v1/roadmaps/generate` accepts `{ "roleId": "data-analyst" }` and saves a new draft version. Generation starts from missing required/preferred catalog skills and inserts prerequisites before dependent skills.
+- A plan includes low/high effort minutes, estimated weeks, available horizon, fit status/message, generation mode, and stable resource catalog IDs. The service computes totals and constraints; a local model can only rewrite title/objective/completion text. Invalid or unavailable model output falls back to deterministic text.
+- `POST /api/v1/roadmaps/{planId}/accept` accepts a draft. `PATCH /api/v1/roadmaps/{planId}/steps/{stepId}` edits draft copy or effort estimates. `PUT /api/v1/roadmaps/{planId}/steps/{stepId}/completion` records progress on an accepted plan.
+- `GET /api/v1/roadmaps/current?roleId=...` reads the latest non-superseded plan; `GET /api/v1/roadmaps/history?roleId=...` returns saved versions. Replanning carries step completion state and timestamps forward when stable step IDs remain.
+- Calendar tasks remain available through the `tasks` state key and are mirrored to `calendar_tasks`; roadmap-linked tasks must reference an existing plan step in the same anonymous session.
+
 | Key | Shape / rule |
 |---|---|
-| `profile` | Required strings `name`, `college`, `degree`, `branch`, `year`, `gradYear`, `interests`, and `role`; `year` is one of the UI options and `gradYear` is checked against the current year. |
+| `profile` | Required strings `name`, `college`, `degree`, `branch`, `year`, `gradYear`, `interests`, and `role`; `weeklyHours` defaults to 5 and accepts 0.5–80; optional `targetDate` or `targetWeeks` (1–260) may be supplied, but not both. |
 | `resume` | Backend-extracted, learner-editable summary: `fileName`, `analyzedAt`, canonical `skills` by category, evidence list, section/contact booleans, word count, and catalog version. Raw resume text and files are not accepted or persisted by this route. |
 | `match` | API comparison with canonical `roleId`, required and preferred matched/missing evidence, deterministic required coverage score, catalog version, and evidence fingerprint. Legacy prototype matches remain readable during migration. |
 | `activity` | List of activity objects. |

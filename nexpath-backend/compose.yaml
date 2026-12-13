@@ -1,19 +1,91 @@
+name: nexpath
+
 services:
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: nexpath
       POSTGRES_USER: nexpath
-      POSTGRES_PASSWORD: nexpath
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nexpath-local-dev}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - nexpath-postgres:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nexpath -d nexpath"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: nexpath-backend/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://nexpath:${POSTGRES_PASSWORD:-nexpath-local-dev}@postgres:5432/nexpath
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ..
+      dockerfile: nexpath-backend/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://nexpath:${POSTGRES_PASSWORD:-nexpath-local-dev}@postgres:5432/nexpath
+      NEXPATH_ENABLE_LOCAL_MODEL: ${NEXPATH_ENABLE_LOCAL_MODEL:-0}
+      NEXPATH_MODEL: ${NEXPATH_MODEL:-qwen3:4b}
+      OLLAMA_BASE_URL: http://ollama:11434
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: nexpath-backend/Dockerfile.frontend
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Optional local model runtime. Weights live in a named volume, never in Git or image layers.
+  # Enable only when working on the model-backed phase: docker compose --profile ai up --build
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - nexpath-models:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  model-pull:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull ${NEXPATH_MODEL:-qwen3:4b}"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
 
 volumes:
   nexpath-postgres:
+  nexpath-models:

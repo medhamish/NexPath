@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
@@ -35,6 +35,9 @@ class StudentProfile(BaseModel):
     gradYear: Annotated[str, Field(pattern=r"^\d{4}$", max_length=4)]
     interests: Annotated[str, Field(min_length=1, max_length=200)]
     role: Annotated[str, Field(min_length=1, max_length=200)]
+    weeklyHours: float = Field(default=5, ge=0.5, le=80)
+    targetDate: date | None = None
+    targetWeeks: int | None = Field(default=None, ge=1, le=260)
 
     @field_validator("gradYear")
     @classmethod
@@ -44,6 +47,16 @@ class StudentProfile(BaseModel):
         if year < current_year - 1 or year > current_year + 8:
             raise ValueError(f"Enter a year between {current_year - 1} and {current_year + 8}.")
         return value
+
+    @model_validator(mode="after")
+    def horizon_is_valid(self) -> "StudentProfile":
+        if self.targetDate is not None and self.targetDate < date.today():
+            raise ValueError("targetDate must be today or later.")
+        if self.targetDate is not None and self.targetDate > date.today() + timedelta(weeks=260):
+            raise ValueError("targetDate must be within the next 260 weeks.")
+        if self.targetDate is not None and self.targetWeeks is not None:
+            raise ValueError("Choose either targetDate or targetWeeks, not both.")
+        return self
 
 
 class SkillEvidence(BaseModel):
@@ -146,14 +159,36 @@ class SkillMatch(BaseModel):
     evidenceFingerprint: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+class RoadmapResource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    resourceId: Annotated[str, Field(min_length=1, max_length=100)]
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    kind: Literal["practice", "exercise", "checkpoint", "project"]
+
+
 class RoadmapStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     stepId: Annotated[str, Field(min_length=1, max_length=80)]
+    kind: Literal["objective", "exercise", "checkpoint", "project"]
+    priority: Literal["required", "preferred", "prerequisite", "portfolio"]
     title: Annotated[str, Field(min_length=1, max_length=200)]
+    objective: Annotated[str, Field(min_length=1, max_length=500)]
     skillIds: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(default_factory=list)
-    estimatedMinutes: int = Field(ge=5, le=100_000)
+    effortMinMinutes: int = Field(ge=5, le=100_000)
+    effortMaxMinutes: int = Field(ge=5, le=100_000)
     completionCriteria: Annotated[str, Field(min_length=1, max_length=500)]
+    resourceIds: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list)
+    resources: list[RoadmapResource] = Field(default_factory=list, max_length=10)
+    completed: bool = False
+    completedAt: datetime | None = None
+
+    @model_validator(mode="after")
+    def effort_range_is_valid(self) -> "RoadmapStep":
+        if self.effortMaxMinutes < self.effortMinMinutes:
+            raise ValueError("effortMaxMinutes must be greater than or equal to effortMinMinutes.")
+        return self
 
 
 class RoadmapPlan(BaseModel):
@@ -161,16 +196,72 @@ class RoadmapPlan(BaseModel):
 
     planId: Annotated[str, Field(min_length=1, max_length=80)]
     roleId: Annotated[str, Field(min_length=1, max_length=80)]
+    roleTitle: Annotated[str, Field(min_length=1, max_length=160)]
     version: int = Field(ge=1)
+    status: Literal["draft", "accepted", "superseded"]
     weeklyHours: float = Field(gt=0, le=80)
     targetDate: date | None = None
+    targetWeeks: int | None = Field(default=None, ge=1, le=260)
+    availableWeeks: int | None = Field(default=None, ge=1, le=260)
+    availableHours: float | None = Field(default=None, gt=0, le=20_800)
+    estimatedWeeks: int = Field(ge=1, le=520)
+    totalEffortMinMinutes: int = Field(ge=0, le=1_000_000)
+    totalEffortMaxMinutes: int = Field(ge=0, le=1_000_000)
+    fitStatus: Literal["fits", "exceeds_horizon", "no_horizon"]
+    fitMessage: Annotated[str, Field(min_length=1, max_length=500)]
+    catalogVersion: Annotated[str, Field(min_length=1, max_length=80)]
+    generationMode: Literal["deterministic", "local_model"] = "deterministic"
+    modelId: str | None = None
+    generatedAt: datetime
     steps: list[RoadmapStep] = Field(min_length=1, max_length=200)
 
     @model_validator(mode="after")
     def target_date_is_not_in_the_past(self) -> "RoadmapPlan":
         if self.targetDate is not None and self.targetDate < date.today():
             raise ValueError("targetDate must be today or later.")
+        if self.targetDate is not None and self.targetDate > date.today() + timedelta(weeks=260):
+            raise ValueError("targetDate must be within the next 260 weeks.")
+        if self.targetDate is not None and self.targetWeeks is not None:
+            raise ValueError("Choose either targetDate or targetWeeks, not both.")
+        if self.totalEffortMaxMinutes < self.totalEffortMinMinutes:
+            raise ValueError("totalEffortMaxMinutes must be greater than or equal to totalEffortMinMinutes.")
         return self
+
+
+class RoadmapGenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    roleId: Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class RoadmapStepEditRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[str | None, Field(min_length=1, max_length=200)] = None
+    objective: Annotated[str | None, Field(min_length=1, max_length=500)] = None
+    effortMinMinutes: int | None = Field(default=None, ge=5, le=100_000)
+    effortMaxMinutes: int | None = Field(default=None, ge=5, le=100_000)
+    completionCriteria: Annotated[str | None, Field(min_length=1, max_length=500)] = None
+
+
+class RoadmapCompletionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    completed: bool
+
+
+class CalendarTask(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: Annotated[str, Field(min_length=1, max_length=80)]
+    title: Annotated[str, Field(min_length=1, max_length=100)]
+    date: date
+    time: Annotated[str, Field(pattern=r"^(|(?:[01]\d|2[0-3]):[0-5]\d)$", max_length=5)] = ""
+    cat: Literal["Study", "Project", "Interview prep", "Applications", "Other"] = "Study"
+    notes: Annotated[str, Field(max_length=200)] = ""
+    done: bool = False
+    roadmapKey: Annotated[str, Field(max_length=200)] = ""
+    roadmapPlanId: UUID | None = None
 
 
 class MentorMessage(BaseModel):
