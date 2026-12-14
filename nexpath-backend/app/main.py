@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import logging
+import json
+import os
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request as UrlRequest, urlopen
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, File, Path as PathParam, Query, Request, UploadFile, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -18,6 +22,7 @@ from app.config import cors_origins
 from app.catalog import compare_skills, list_catalog, resolve_role
 from app.database import get_db
 from app.errors import ApiError
+from app.interviews import create_interview, delete_interview, exported_interviews, get_interview, list_interviews, submit_answer
 from app.models import AnonymousSession
 from app.mentor_service import clear_mentor_conversation, model_status, send_mentor_message
 from app.roadmaps import accept_roadmap, current_roadmap, edit_roadmap_step, generate_roadmap, roadmap_history, set_step_completion
@@ -27,6 +32,13 @@ from app.schemas import (
     MentorRequest,
     MentorResponse,
     MentorStatus,
+    InterviewAnswerRequest,
+    InterviewAnswerResponse,
+    InterviewCreateRequest,
+    InterviewSession,
+    InterviewStatus,
+    SpeechText,
+    SpeechTranscription,
     RoadmapCompletionRequest,
     RoadmapGenerateRequest,
     RoadmapPlan,
@@ -50,6 +62,7 @@ from app.resume_parser import analyze_upload
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("nexpath.api")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+MAX_VOICE_AUDIO_BYTES = 15 * 1024 * 1024
 DBSession = Annotated[Session, Depends(get_db)]
 CurrentSession = Annotated[AnonymousSession, Depends(current_session)]
 
@@ -323,7 +336,11 @@ def delete_mentor_conversation(session: CurrentSession, db: DBSession) -> StateD
     description="Returns the allowlisted JSON state keys for the authenticated browser session.",
 )
 def get_state(session: CurrentSession, db: DBSession) -> dict[str, Any]:
-    return read_state(db, session.id)
+    state = read_state(db, session.id)
+    interviews = exported_interviews(db, session.id)
+    if interviews:
+        state["interviews"] = interviews
+    return state
 
 
 @app.put(
@@ -353,6 +370,125 @@ def put_state(
 def delete_state(session: CurrentSession, db: DBSession) -> StateDeleteResponse:
     clear_state(db, session.id)
     return StateDeleteResponse()
+
+
+@app.post("/api/v1/interviews", response_model=InterviewSession, tags=["Interviews"],
+          summary="Start a server-managed mock interview")
+def post_interview(payload: InterviewCreateRequest, session: CurrentSession, db: DBSession) -> InterviewSession:
+    return create_interview(db, session.id, payload)
+
+
+@app.get("/api/v1/interviews", response_model=list[InterviewSession], tags=["Interviews"],
+         summary="List this session's recent mock interviews")
+def get_interviews(session: CurrentSession, db: DBSession) -> list[InterviewSession]:
+    return list_interviews(db, session.id)
+
+
+@app.get("/api/v1/interviews/status", response_model=InterviewStatus, tags=["Interviews"],
+         summary="Check local interview and speech model readiness")
+def get_interview_status(_session: CurrentSession) -> InterviewStatus:
+    model = model_status()
+    voice_available = False
+    voice_message = "Voice models are disabled."
+    stt = os.getenv("NEXPATH_STT_MODEL", "tiny.en")
+    tts = os.getenv("NEXPATH_TTS_MODEL", "en_US-amy-low")
+    if _voice_enabled():
+        try:
+            base = os.getenv("NEXPATH_VOICE_URL", "http://voice:8001").rstrip("/")
+            with urlopen(f"{base}/health", timeout=2) as response:
+                result = json.loads(response.read(4_096))
+            voice_available = result.get("status") == "ready"
+            stt, tts = result.get("sttModel", stt), result.get("ttsModel", tts)
+            voice_message = "Local speech models are ready." if voice_available else "Local speech models are loading."
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError):
+            voice_message = "Local speech models are not reachable. Start the Docker AI profile to download them."
+    message = f"{model.message} {voice_message}"
+    return InterviewStatus(
+        enabled=model.enabled, available=model.available, modelId=model.modelId,
+        status=model.status, message=message[:300], voiceAvailable=voice_available,
+        sttModel=stt, ttsModel=tts,
+    )
+
+
+@app.get("/api/v1/interviews/{interview_id}", response_model=InterviewSession, tags=["Interviews"],
+         summary="Resume a mock interview")
+def get_interview_by_id(interview_id: UUID, session: CurrentSession, db: DBSession) -> InterviewSession:
+    return get_interview(db, session.id, interview_id)
+
+
+@app.post("/api/v1/interviews/{interview_id}/answers", response_model=InterviewAnswerResponse,
+          tags=["Interviews"], summary="Submit one answer and receive rubric feedback")
+def post_interview_answer(
+    interview_id: UUID, payload: InterviewAnswerRequest, session: CurrentSession, db: DBSession
+) -> InterviewAnswerResponse:
+    return submit_answer(db, session.id, interview_id, payload)
+
+
+@app.delete("/api/v1/interviews/{interview_id}", response_model=StateDeleteResponse,
+            tags=["Interviews"], summary="Delete a mock interview and its answers")
+def remove_interview(interview_id: UUID, session: CurrentSession, db: DBSession) -> StateDeleteResponse:
+    delete_interview(db, session.id, interview_id)
+    return StateDeleteResponse()
+
+
+def _voice_enabled() -> bool:
+    return os.getenv("NEXPATH_ENABLE_VOICE", "0").casefold() in {"1", "true", "yes"}
+
+
+def _voice_call(path: str, body: bytes, content_type: str, timeout: int = 120) -> tuple[bytes, str]:
+    base = os.getenv("NEXPATH_VOICE_URL", "http://voice:8001").rstrip("/")
+    request = UrlRequest(f"{base}{path}", data=body, headers={"Content-Type": content_type}, method="POST")
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return response.read(MAX_VOICE_AUDIO_BYTES + 1), response.headers.get("Content-Type", "application/octet-stream")
+    except HTTPError as exc:
+        detail = "The local voice service rejected this request."
+        try:
+            payload = json.loads(exc.read(8_192))
+            detail = str(payload.get("detail", detail))[:300]
+        except (ValueError, TypeError):
+            pass
+        raise ApiError(exc.code if exc.code in {413, 415, 422} else 502, "voice_request_failed", detail) from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise ApiError(503, "voice_unavailable", "The local speech models are not ready. Start the Docker AI profile and retry.") from exc
+
+
+@app.post("/api/v1/speech/transcribe", response_model=SpeechTranscription, tags=["Speech"],
+          summary="Transcribe an ephemeral voice answer with local Whisper")
+def transcribe_speech(_session: CurrentSession, audio: UploadFile = File(...)) -> SpeechTranscription:
+    if not _voice_enabled():
+        raise ApiError(503, "voice_disabled", "Enable local voice support in the backend environment.")
+    data = audio.file.read(MAX_VOICE_AUDIO_BYTES + 1)
+    if not data or len(data) > MAX_VOICE_AUDIO_BYTES:
+        raise ApiError(413, "audio_too_large", "Audio must be between 1 byte and 15 MB.")
+    content_type = audio.content_type or ""
+    if not content_type.startswith("audio/"):
+        raise ApiError(415, "invalid_audio_type", "Upload a microphone recording in a supported audio format.")
+    boundary = "nexpathvoiceboundary"
+    filename = "answer.webm" if content_type == "audio/webm" else "answer.audio"
+    header = (
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"{filename}\"\r\n"
+        f"Content-Type: {content_type}\r\n\r\n"
+    ).encode()
+    body = header + data + f"\r\n--{boundary}--\r\n".encode()
+    response, _ = _voice_call("/transcribe", body, f"multipart/form-data; boundary={boundary}")
+    try:
+        return SpeechTranscription.model_validate(json.loads(response))
+    except (ValueError, TypeError) as exc:
+        raise ApiError(502, "invalid_transcription", "The speech model returned an invalid transcript.") from exc
+
+
+@app.post("/api/v1/speech/synthesize", tags=["Speech"], response_class=Response,
+          summary="Speak a short interviewer reply using the local Piper voice")
+def synthesize_speech(_session: CurrentSession, payload: SpeechText) -> Response:
+    if not _voice_enabled():
+        raise ApiError(503, "voice_disabled", "Enable local voice support in the backend environment.")
+    response, content_type = _voice_call(
+        "/synthesize", json.dumps(payload.model_dump()).encode(), "application/json"
+    )
+    if content_type != "audio/wav":
+        raise ApiError(502, "invalid_speech_audio", "The local speech model returned an invalid audio format.")
+    return Response(response, media_type=content_type, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/", include_in_schema=False)

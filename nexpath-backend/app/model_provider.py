@@ -52,14 +52,18 @@ class OllamaProvider:
         self.base_url = base_url.rstrip("/")
         self.model_id = model_id
         self.timeout_seconds = min(180.0, max(3.0, timeout_seconds))
+        self.cold_start_timeout_seconds = max(300.0, self.timeout_seconds)
+        self._model_warmed = False
 
-    def _post_json(self, path: str, payload: dict[str, Any], limit: int = 32_000) -> dict[str, Any]:
+    def _post_json(
+        self, path: str, payload: dict[str, Any], limit: int = 32_000, timeout: float | None = None
+    ) -> dict[str, Any]:
         request = Request(
             f"{self.base_url}{path}", data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST",
         )
         try:
-            with urlopen(request, timeout=self.timeout_seconds) as response:
+            with urlopen(request, timeout=timeout or self.timeout_seconds) as response:
                 raw = response.read(limit + 1)
         except HTTPError as exc:
             if exc.code == 404:
@@ -122,7 +126,7 @@ class OllamaProvider:
             "think": False,
             "format": schema,
             "options": {"num_predict": min(1_600, max(64, max_tokens)), "temperature": 0.3},
-        })
+        }, timeout=self.timeout_seconds if self._model_warmed else self.cold_start_timeout_seconds)
         message = payload.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         if not isinstance(content, str) or len(content) > 12_000:
@@ -133,6 +137,7 @@ class OllamaProvider:
             raise ModelProviderError("invalid_model_response", "The local model returned an invalid response.", 502) from exc
         if not isinstance(decoded, dict):
             raise ModelProviderError("invalid_model_response", "The local model returned an invalid response.", 502)
+        self._model_warmed = True
         return decoded
 
 

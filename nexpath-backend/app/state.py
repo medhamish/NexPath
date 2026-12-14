@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.errors import ApiError
 from app.catalog import ROLES, SKILLS, resolve_skill
-from app.models import AppState, CalendarTaskRecord, RoadmapPlanRecord, RoadmapStepRecord
+from app.models import AppState, CalendarTaskRecord, InterviewRecord, RoadmapPlanRecord, RoadmapStepRecord
 from app.schemas import CalendarTask, MentorMessage, PrototypeSkillMatch, ResumeAnalysis, SkillEvidence, SkillMatch, StateKey, StudentProfile
 
 
@@ -149,6 +149,7 @@ def write_state(db: Session, session_id: UUID, key: StateKey, value: Any) -> Any
 
 def clear_state(db: Session, session_id: UUID) -> None:
     db.execute(delete(AppState).where(AppState.session_id == session_id))
+    db.execute(delete(InterviewRecord).where(InterviewRecord.session_id == session_id))
     db.execute(delete(CalendarTaskRecord).where(CalendarTaskRecord.session_id == session_id))
     db.execute(delete(RoadmapPlanRecord).where(RoadmapPlanRecord.session_id == session_id))
     db.commit()

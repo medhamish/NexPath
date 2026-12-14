@@ -40,6 +40,8 @@ services:
       NEXPATH_MODEL: ${NEXPATH_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
       NEXPATH_MODEL_TIMEOUT_SECONDS: ${NEXPATH_MODEL_TIMEOUT_SECONDS:-120}
       NEXPATH_MENTOR_REQUESTS_PER_MINUTE: ${NEXPATH_MENTOR_REQUESTS_PER_MINUTE:-8}
+      NEXPATH_ENABLE_VOICE: ${NEXPATH_ENABLE_VOICE:-1}
+      NEXPATH_VOICE_URL: http://voice:8001
       OLLAMA_BASE_URL: http://ollama:11434
     ports:
       - "${API_PORT:-8000}:8000"
@@ -89,6 +91,34 @@ services:
         condition: service_healthy
     restart: "no"
 
+  voice:
+    build:
+      context: ..
+      dockerfile: nexpath-backend/Dockerfile.voice
+    profiles: ["ai"]
+    environment:
+      VOICE_MODEL_DIR: /models
+      WHISPER_MODEL: ${NEXPATH_STT_MODEL:-tiny.en}
+      PIPER_VOICE: ${NEXPATH_TTS_MODEL:-en_US-amy-low}
+      HF_HOME: /models/hf-cache
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mkdir -p /models/piper &&
+        if [ ! -f "/models/piper/$${PIPER_VOICE}.onnx" ]; then
+          python -m piper_tts.download_voices --data-dir /models/piper "$${PIPER_VOICE}";
+        fi &&
+        python -m uvicorn voice_service:app --host 0.0.0.0 --port 8001
+    volumes:
+      - nexpath-voice-models:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
 volumes:
   nexpath-postgres:
   nexpath-models:
+  nexpath-voice-models:
