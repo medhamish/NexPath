@@ -60,6 +60,8 @@ For a fresh setup, copy `.env.example` to `.env` before running Compose. The che
 
 The `.env.example` credentials are for local development only. Do not reuse them outside a private development environment or commit real secrets.
 
+For session retention, backup/restore, migration rollout, operational health checks, and release gates, follow [OPERATIONS.md](OPERATIONS.md). The model review set and human evaluation thresholds are in [evals/README.md](evals/README.md); run the full backend regression suite before release.
+
 ## Frontend API URL
 
 The default frontend uses the API origin from the current page. When FastAPI serves the UI, no override is needed. If the UI is hosted separately during development, define `window.NEXPATH_API_BASE_URL` before the NexPath application script and include that exact origin in the API's comma-separated `CORS_ORIGINS` setting. Do not put model/provider keys in frontend configuration.

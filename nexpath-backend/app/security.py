@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID
 
@@ -24,7 +25,8 @@ def hash_token(token: str) -> str:
 
 def issue_session(db: Session) -> tuple[str, UUID]:
     token = secrets.token_hex(32)
-    record = AnonymousSession(token_hash=hash_token(token))
+    now = datetime.now(timezone.utc)
+    record = AnonymousSession(token_hash=hash_token(token), created_at=now, expires_at=now + timedelta(days=90))
     db.add(record)
     db.commit()
     db.refresh(record)
@@ -39,6 +41,9 @@ def current_session(
     if not match:
         raise ApiError(401, "unauthorized", "A valid NexPath bearer session is required.")
     record = db.scalar(select(AnonymousSession).where(AnonymousSession.token_hash == hash_token(match.group(1))))
-    if record is None:
+    expires_at = record.expires_at if record and record.expires_at.tzinfo else (
+        record.expires_at.replace(tzinfo=timezone.utc) if record else None
+    )
+    if record is None or expires_at <= datetime.now(timezone.utc):
         raise ApiError(401, "unauthorized", "The NexPath session is invalid or has expired.")
     return record

@@ -3,6 +3,10 @@ from __future__ import annotations
 import logging
 import json
 import os
+import time
+from collections import Counter
+from datetime import datetime, timezone
+from uuid import uuid4
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.error import HTTPError, URLError
@@ -12,7 +16,7 @@ from uuid import UUID
 from fastapi import Depends, FastAPI, File, Path as PathParam, Query, Request, UploadFile, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -23,7 +27,7 @@ from app.catalog import compare_skills, list_catalog, resolve_role
 from app.database import get_db
 from app.errors import ApiError
 from app.interviews import create_interview, delete_interview, exported_interviews, get_interview, list_interviews, submit_answer
-from app.models import AnonymousSession
+from app.models import AnonymousSession, RoadmapPlanRecord
 from app.mentor_service import clear_mentor_conversation, model_status, send_mentor_message
 from app.roadmaps import accept_roadmap, current_roadmap, edit_roadmap_step, generate_roadmap, roadmap_history, set_step_completion
 from app.schemas import (
@@ -57,12 +61,15 @@ from app.schemas import (
 from app.security import current_session, issue_session
 from app.state import clear_state, read_state, write_state
 from app.resume_parser import analyze_upload
+from app.throttle import enforce_limit
 
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("nexpath.api")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MAX_VOICE_AUDIO_BYTES = 15 * 1024 * 1024
+MAX_RESUME_REQUEST_BYTES = 6 * 1024 * 1024
+MAX_VOICE_REQUEST_BYTES = 16 * 1024 * 1024
 DBSession = Annotated[Session, Depends(get_db)]
 CurrentSession = Annotated[AnonymousSession, Depends(current_session)]
 
@@ -75,13 +82,112 @@ app = FastAPI(
     ),
 )
 
+
+class UploadBodyLimitMiddleware:
+    """Bound complete multipart request bodies, including chunked uploads without a length header."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        limits = {
+            "/api/v1/resumes/analyze": MAX_RESUME_REQUEST_BYTES,
+            "/api/v1/speech/transcribe": MAX_VOICE_REQUEST_BYTES,
+        }
+        limit = limits.get(scope.get("path")) if scope.get("type") == "http" else None
+        if limit is None or scope.get("method") != "POST":
+            await self.app(scope, receive, send)
+            return
+
+        length_header = dict(scope.get("headers", [])).get(b"content-length")
+        if length_header:
+            try:
+                too_large = int(length_header) > limit
+            except ValueError:
+                too_large = True
+            if too_large:
+                await self._too_large(send)
+                return
+
+        messages = []
+        total = 0
+        while True:
+            message = await receive()
+            messages.append(message)
+            if message["type"] == "http.request":
+                total += len(message.get("body", b""))
+                if total > limit:
+                    await self._too_large(send)
+                    return
+                if not message.get("more_body", False):
+                    break
+            else:
+                break
+
+        async def replay():
+            return messages.pop(0) if messages else {"type": "http.request", "body": b"", "more_body": False}
+
+        await self.app(scope, replay, send)
+
+    @staticmethod
+    async def _too_large(send):
+        payload = b'{"error":{"code":"upload_too_large","message":"The upload exceeds the endpoint size limit."}}'
+        await send({"type": "http.response.start", "status": 413,
+                    "headers": [(b"content-type", b"application/json"),
+                                (b"content-length", str(len(payload)).encode()),
+                                (b"cache-control", b"no-store"), (b"x-content-type-options", b"nosniff"),
+                                (b"x-frame-options", b"DENY"),
+                                (b"referrer-policy", b"strict-origin-when-cross-origin")]})
+        await send({"type": "http.response.body", "body": payload})
+
+
+app.add_middleware(UploadBodyLimitMiddleware)
+
+_request_counts: Counter[tuple[str, int]] = Counter()
+_request_seconds: Counter[str] = Counter()
+
+
+@app.middleware("http")
+async def request_observability(request: Request, call_next):
+    started = time.perf_counter()
+    request_id = uuid4().hex
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        duration = time.perf_counter() - started
+        route = request.scope.get("route")
+        route_name = getattr(route, "path", "unmatched")
+        _request_counts[(route_name, 500)] += 1
+        _request_seconds[route_name] += duration
+        logger.error(json.dumps({
+            "event": "request_failed", "request_id": request_id, "method": request.method,
+            "route": route_name, "error_type": type(exc).__name__, "duration_ms": round(duration * 1000, 1),
+        }, separators=(",", ":")))
+        raise
+    duration = time.perf_counter() - started
+    route = request.scope.get("route")
+    route_name = getattr(route, "path", "unmatched")
+    _request_counts[(route_name, response.status_code)] += 1
+    _request_seconds[route_name] += duration
+    logger.info(json.dumps({
+        "event": "request_complete", "request_id": request_id, "method": request.method,
+        "route": route_name, "status": response.status_code, "duration_ms": round(duration * 1000, 1),
+    }, separators=(",", ":")))
+    response.headers["X-Request-ID"] = request_id
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 origins = cors_origins()
 if origins:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
 
@@ -119,7 +225,7 @@ async def handle_http_error(_request: Request, exc: StarletteHTTPException) -> J
 
 @app.exception_handler(Exception)
 async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResponse:
-    logger.exception("Unhandled API error", exc_info=exc)
+    logger.error(json.dumps({"event": "unhandled_api_error", "error_type": type(exc).__name__}, separators=(",", ":")))
     return JSONResponse(
         status_code=500,
         content={"error": {"code": "internal_error", "message": "Something went wrong."}},
@@ -139,6 +245,27 @@ def ready(db: DBSession) -> dict[str, str]:
         logger.warning("Database readiness check failed: %s", type(exc).__name__)
         raise ApiError(503, "not_ready", "The database is not available.") from exc
     return {"status": "ready", "database": "connected"}
+
+
+@app.get("/api/v1/ops/metrics", tags=["Operations"], summary="Read process-local request counters")
+def operational_metrics(_session: CurrentSession) -> dict[str, object]:
+    return {
+        "scope": "this_api_process_since_startup",
+        "requests": [
+            {"route": route, "status": code, "count": count}
+            for (route, code), count in sorted(_request_counts.items())
+        ],
+        "routeDurationSeconds": {route: round(seconds, 3) for route, seconds in sorted(_request_seconds.items())},
+    }
+
+
+@app.get("/api/v1/ops/version", tags=["Operations"], summary="Read API version and migration revision")
+def operational_version(_session: CurrentSession, db: DBSession) -> dict[str, str]:
+    try:
+        revision = db.execute(text("SELECT version_num FROM alembic_version")).scalar_one_or_none()
+    except SQLAlchemyError as exc:
+        raise ApiError(503, "migration_status_unavailable", "Database migration status is unavailable.") from exc
+    return {"service": "nexpath-api", "version": app.version, "databaseRevision": revision or "unknown"}
 
 
 @app.post(
@@ -343,6 +470,24 @@ def get_state(session: CurrentSession, db: DBSession) -> dict[str, Any]:
     return state
 
 
+@app.get("/api/v1/export", tags=["State"], summary="Export all data saved for this browser session")
+def export_session(session: CurrentSession, db: DBSession) -> JSONResponse:
+    state = read_state(db, session.id)
+    state["interviews"] = exported_interviews(db, session.id)
+    plans = db.scalars(
+        select(RoadmapPlanRecord).where(RoadmapPlanRecord.session_id == session.id)
+        .order_by(RoadmapPlanRecord.created_at.asc())
+    ).all()
+    payload = {
+        "exportedAt": datetime.now(timezone.utc).isoformat(),
+        "dataRetention": "This export contains saved session data. Avoid sharing it publicly.",
+        "state": state,
+        "roadmaps": [row.payload for row in plans],
+    }
+    return JSONResponse(payload, headers={"Content-Disposition": 'attachment; filename="nexpath-data-export.json"',
+                                          "Cache-Control": "no-store"})
+
+
 @app.put(
     "/api/v1/state/{key}",
     response_model=StatePutResponse,
@@ -440,7 +585,10 @@ def _voice_call(path: str, body: bytes, content_type: str, timeout: int = 120) -
     request = UrlRequest(f"{base}{path}", data=body, headers={"Content-Type": content_type}, method="POST")
     try:
         with urlopen(request, timeout=timeout) as response:
-            return response.read(MAX_VOICE_AUDIO_BYTES + 1), response.headers.get("Content-Type", "application/octet-stream")
+            data = response.read(MAX_VOICE_AUDIO_BYTES + 1)
+            if len(data) > MAX_VOICE_AUDIO_BYTES:
+                raise ApiError(502, "speech_audio_too_large", "The local speech model returned oversized audio.")
+            return data, response.headers.get("Content-Type", "application/octet-stream")
     except HTTPError as exc:
         detail = "The local voice service rejected this request."
         try:
@@ -456,6 +604,7 @@ def _voice_call(path: str, body: bytes, content_type: str, timeout: int = 120) -
 @app.post("/api/v1/speech/transcribe", response_model=SpeechTranscription, tags=["Speech"],
           summary="Transcribe an ephemeral voice answer with local Whisper")
 def transcribe_speech(_session: CurrentSession, audio: UploadFile = File(...)) -> SpeechTranscription:
+    enforce_limit("speech", _session.id, env_name="NEXPATH_VOICE_REQUESTS_PER_MINUTE", default=12)
     if not _voice_enabled():
         raise ApiError(503, "voice_disabled", "Enable local voice support in the backend environment.")
     data = audio.file.read(MAX_VOICE_AUDIO_BYTES + 1)
@@ -481,6 +630,7 @@ def transcribe_speech(_session: CurrentSession, audio: UploadFile = File(...)) -
 @app.post("/api/v1/speech/synthesize", tags=["Speech"], response_class=Response,
           summary="Speak a short interviewer reply using the local Piper voice")
 def synthesize_speech(_session: CurrentSession, payload: SpeechText) -> Response:
+    enforce_limit("speech", _session.id, env_name="NEXPATH_VOICE_REQUESTS_PER_MINUTE", default=12)
     if not _voice_enabled():
         raise ApiError(503, "voice_disabled", "Enable local voice support in the backend environment.")
     response, content_type = _voice_call(

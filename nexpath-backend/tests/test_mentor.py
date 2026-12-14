@@ -225,6 +225,12 @@ def test_ollama_adapter_bounds_requests_and_maps_network_errors(monkeypatch) -> 
     assert body["model"] == "qwen3:4b-instruct-2507-q4_K_M"
     provider.generate_structured([{"role": "user", "content": "Second request."}], {"type": "object"}, max_tokens=100)
     assert captured["timeout"] == 180
+    # Services construct a new adapter per request, so warm state must outlive an adapter instance.
+    next_request_provider = OllamaProvider("http://ollama:11434", "qwen3:4b-instruct-2507-q4_K_M", 120)
+    next_request_provider.generate_structured(
+        [{"role": "user", "content": "A new service request."}], {"type": "object"}, max_tokens=100
+    )
+    assert captured["timeout"] == 120
 
     try:
         provider.generate_structured([{"role": "user", "content": "x" * 20_001}], {"type": "object"}, max_tokens=100)
