@@ -218,11 +218,13 @@ def test_ollama_adapter_bounds_requests_and_maps_network_errors(monkeypatch) -> 
     monkeypatch.setattr("app.model_provider.urlopen", fake_urlopen)
     result = provider.generate_structured([{"role": "user", "content": "Help."}], {"type": "object"}, max_tokens=5000)
     assert result == {"answer": "A bounded reply."}
-    assert captured["timeout"] == 60
+    assert captured["timeout"] == 300
     body = json.loads(captured["request"].data)
     assert body["options"]["num_predict"] == 1600
     assert body["think"] is False
     assert body["model"] == "qwen3:4b-instruct-2507-q4_K_M"
+    provider.generate_structured([{"role": "user", "content": "Second request."}], {"type": "object"}, max_tokens=100)
+    assert captured["timeout"] == 180
 
     try:
         provider.generate_structured([{"role": "user", "content": "x" * 20_001}], {"type": "object"}, max_tokens=100)

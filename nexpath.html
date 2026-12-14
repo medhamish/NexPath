@@ -444,6 +444,29 @@ window.NexPath = (() => {
     async editRoadmapStep(planId, stepId, value) { return request(`/roadmaps/${encodeURIComponent(planId)}/steps/${encodeURIComponent(stepId)}`, { method: 'PATCH', body: JSON.stringify(value) }); },
     async completeRoadmapStep(planId, stepId, completed) { return request(`/roadmaps/${encodeURIComponent(planId)}/steps/${encodeURIComponent(stepId)}/completion`, { method: 'PUT', body: JSON.stringify({ completed }) }); },
     async mentorStatus() { return request('/mentor/status'); },
+    async interviewStatus() { return request('/interviews/status'); },
+    async listInterviews() { return request('/interviews'); },
+    async startInterview(value) {
+      if (!await flushDirty()) throw new Error(syncError || 'Could not save your profile before starting an interview.');
+      return request('/interviews', { method: 'POST', body: JSON.stringify(value) });
+    },
+    async resumeInterview(id) { return request(`/interviews/${encodeURIComponent(id)}`); },
+    async answerInterview(id, answer, turnId) {
+      return request(`/interviews/${encodeURIComponent(id)}/answers`, { method: 'POST', body: JSON.stringify({ answer, turnId }) });
+    },
+    async deleteInterview(id) { return request(`/interviews/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
+    async transcribeSpeech(blob) {
+      const body = new FormData(); body.append('audio', blob, 'answer.webm');
+      return request('/speech/transcribe', { method: 'POST', body });
+    },
+    async synthesizeSpeech(text) {
+      const response = await fetch(`${API_BASE}/api/v1/speech/synthesize`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
+        body: JSON.stringify({ text }),
+      });
+      if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error?.message || 'Could not play local speech audio.'); }
+      return response.blob();
+    },
     async sendMentorMessage(message, contextKeys) {
       if (!await flushDirty()) throw new Error(syncError || 'Could not save your NexPath data. Retry before sending a mentor message.');
       return request('/mentor/messages', { method: 'POST', body: JSON.stringify({ message, contextKeys }) });
@@ -837,7 +860,7 @@ NexPath.ai = (() => {
   const { esc } = NexPath;
   const $ = s => document.querySelector(s);
   let status = null, statusError = '', statusLoading = false, statusRequest = null;
-  const configured = feature => feature !== 'interview' && !!status?.available;
+  const configured = () => !!status?.available;
   async function chat() { throw new Error('AI features will be enabled after the server-side model provider is configured. No browser key is needed.'); }
   async function refreshStatus(force = false) {
     if (statusRequest) return statusRequest;
@@ -851,10 +874,10 @@ NexPath.ai = (() => {
   }
 
   /* The retired browser-key chat path is disabled. Mentor context is assembled on the backend per message. */
-  function context() { return 'Mock interviewer context is not available until Phase 4.'; }
+  function context() { return 'Interview context is kept within the server-managed interview session.'; }
 
   /* ---- shared chat UI helpers ---- */
-  const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^(?:- |\* |• )(.+)$/gm, '<li>$1</li>').replace(/(?:<li>.*<\/li>\n?)+/g, m => '<ul>' + m.replace(/\n/g, '') + '</ul>').replace(/\n/g, '<br>');
+  const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^(?:- |\* |\u2022 )(.+)$/gm, '<li>$1</li>').replace(/(?:<li>.*<\/li>\n?)+/g, m => '<ul>' + m.replace(/\n/g, '') + '</ul>').replace(/\n/g, '<br>');
   const bubble = m => m.hidden ? '' : `<div class="msg ${m.role === 'user' ? 'user' : 'ai'}">${md(m.content)}</div>`;
   const typing = '<div class="msg ai typing" role="status" aria-label="Thinking"><i></i><i></i><i></i></div>';
   const errBox = (msg, attr) => `<div class="msg ai err"><p>${esc(msg)}</p><button class="btn" ${attr}>Try again</button></div>`;
@@ -868,7 +891,7 @@ NexPath.ai = (() => {
     t.focus({ preventScroll: true });
   }
   const scroll = () => { const l = $('.chat-log'); if (l) l.scrollTop = l.scrollHeight; };
-  const notice = (what, message = '') => `<div class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="plug-zap" class="i"></i></div><p>${esc(message || `${what} is unavailable right now.`)}</p>${what.includes('Mock Interviewer') ? '<p>Mock interviews are planned for Phase 4.</p>' : ''}<button class="btn" data-mstatus>Check model status</button><button class="btn btn-primary" data-go="settings"><i data-lucide="settings" class="i"></i>View AI status</button></div></div>`;
+  const notice = (what, message = '') => `<div class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="plug-zap" class="i"></i></div><p>${esc(message || `${what} is unavailable right now.`)}</p><button class="btn" data-mstatus>Check model status</button><button class="btn btn-primary" data-go="settings"><i data-lucide="settings" class="i"></i>View AI status</button></div></div>`;
 
   /* ---- Settings page ---- */
   function settingsView() {
@@ -953,71 +976,104 @@ NexPath.mentor = (() => {
 
 </script>
 <script>
-/* Phase 4 — AI Mock Interviewer. State lives in storage ('interview'); the view always renders from it. */
+/* Phase 4 server-owned voice interview UI. */
 NexPath.interview = (() => {
-  const { storage, esc } = NexPath, ai = NexPath.ai, $ = s => document.querySelector(s);
-  const TYPES = ['Technical', 'Behavioral', 'Mixed'];
-  let busy = false, err = '';
-  const get = () => storage.get('interview'), set = s => storage.set('interview', s);
-  const sys = s => `You are a professional interviewer running a ${s.type.toLowerCase()} mock interview for a "${s.role}" position with a student or fresher.
-Rules: ask exactly ONE question at a time. After each candidate answer, give 2-3 sentences of specific, honest feedback (what worked, what to improve), then ask the next question starting with "**Question k of ${s.n}:**". Do not give numeric scores. Keep each reply under 150 words. Tailor questions to the candidate's skills when relevant, and keep difficulty suitable for a beginner. Notes in square brackets come from the system, not the candidate; follow them. At the end give a closing summary with **Strengths**, **Areas to improve** and **3 next steps**. Never invent facts about the candidate.
-Candidate context:\n${ai.context()}`;
-
+  const $ = s => document.querySelector(s), esc = NexPath.esc;
+  const MODES = [['technical', 'Technical'], ['behavioral', 'Behavioral'], ['mixed', 'Mixed']];
+  const LEVELS = [['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']];
+  let interview = null, history = [], status = null, statusError = '', busy = false, checking = false;
+  let error = '', answerDraft = '', turnId = '', recorder = null, stream = null, recording = false, speakReplies = true;
+  const newId = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const feedbackText = f => [...(f.strengths || []), ...(f.improvements || []), ...(f.practiceSteps || [])].join('. ');
+  async function loadHistory() {
+    history = await NexPath.api.listInterviews();
+    if (!interview || !history.some(x => x.interviewId === interview.interviewId)) interview = history.find(x => x.status === 'active') || history[0] || null;
+    else interview = await NexPath.api.resumeInterview(interview.interviewId);
+  }
+  async function refresh() {
+    checking = true; statusError = ''; NexPath.emit('change');
+    try { status = await NexPath.api.interviewStatus(); await loadHistory(); }
+    catch (e) { statusError = e.message; }
+    finally { checking = false; NexPath.emit('change'); }
+  }
+  const statusCard = () => `<section class="card panel" role="status" aria-live="polite"><div class="panel-head"><div><h2>Local interview and voice models</h2><p class="sec-sub">Audio and answers stay in the local Docker services.</p></div><span class="chip">${checking ? 'Checking' : status?.available ? 'Ready' : status?.status || 'Not checked'}</span></div><p>${esc(checking ? 'Checking local models…' : status?.message || statusError || 'Check local model availability.')}</p><p class="sec-sub">Text: ${esc(status?.modelId || 'Ollama')} · STT: ${esc(status?.sttModel || 'Whisper tiny.en (75 MiB)')} · TTS: ${esc(status?.ttsModel || 'Piper Amy low (~63 MB)')}</p><button class="btn" data-iv="status">Refresh model status</button></section>`;
+  const feedbackView = (turn, index) => {
+    const f = turn.content || {};
+    return `<div class="msg ai"><b>Feedback · answer ${turn.number}</b>${(f.strengths || []).map(x => `<p><b>What worked:</b> ${esc(x)}</p>`).join('')}${(f.improvements || []).map(x => `<p><b>Try next:</b> ${esc(x)}</p>`).join('')}${(f.evidence || []).map(x => `<p class="sec-sub">${esc(x)}</p>`).join('')}<div class="checks two">${(f.dimensions || []).map(d => `<div><b>${esc(d.name)} · ${esc(d.level.replace('_', ' '))}</b><small class="sec-sub" style="display:block">${esc(d.explanation)}</small></div>`).join('')}</div>${(f.practiceSteps || []).map((x, i) => `<p><b>Practice ${i + 1}:</b> ${esc(x)}</p>`).join('')}</div><button class="btn" data-iv-speak="${index}"><i data-lucide="volume-2" class="i"></i>Read feedback</button>`;
+  };
+  const turnView = (turn, i) => turn.kind === 'feedback' ? feedbackView(turn, i)
+    : `<div class="msg ${turn.kind === 'answer' ? 'user' : 'ai'}">${turn.kind === 'question' ? `<b>Question ${turn.number}</b><br>` : ''}${NexPath.ai.md(String(turn.content || ''))}</div>${turn.kind === 'question' ? `<button class="btn" data-iv-speak="${i}"><i data-lucide="volume-2" class="i"></i>Read question</button>` : ''}`;
   function view() {
-    const head = `<div><h1>Mock interviewer</h1><p class="sub">Practice with an AI interviewer and get feedback on every answer.</p></div>`;
-    if (!ai.configured('interview')) return head + ai.notice('Mock Interviewer');
-    const s = get();
-    if (!s) {
+    const head = `<div><h1>Mock interviewer</h1><p class="sub">Practice by voice or text with your local AI interviewer.</p></div>`;
+    const list = history.length ? `<section class="card panel"><h2>Recent interviews</h2>${history.map(x => `<button class="btn" style="margin:4px" data-iv-resume="${x.interviewId}">${esc(x.role)} · ${esc(x.mode)} · ${x.turnCount}/${x.questionCount} · ${x.status === 'active' ? 'Resume' : 'Complete'}</button>`).join('')}</section>` : '';
+    const panel = statusCard();
+    if (!status?.available) return head + panel + list + `<section class="card panel"><p>Start the Docker AI profile and refresh status when the local models finish downloading. Text answers remain available after the interviewer model is ready.</p></section>`;
+    if (!interview) {
       const roles = NexPath.skillAnalysis.names, cur = NexPath.skillAnalysis.currentRole();
-      return head + `<section class="card panel"><h2>Set up your interview</h2><p class="sec-sub">Choose a role and style. Answer in your own words, as you would in a real interview.</p>
-        <div class="form" style="margin-top:18px"><div class="field wide"><label for="iv-role">Role</label><select class="sel" id="iv-role" style="width:100%">${roles.map(r => `<option${r === cur ? ' selected' : ''}>${r}</option>`).join('')}</select></div>
-        <div class="field"><label for="iv-type">Interview type</label><select class="sel" id="iv-type" style="width:100%">${TYPES.map(t => `<option>${t}</option>`).join('')}</select></div>
-        <div class="field"><label for="iv-n">Number of questions</label><select class="sel" id="iv-n" style="width:100%"><option>3</option><option selected>5</option><option>7</option></select></div></div>
-        <div class="modal-foot" style="justify-content:flex-start"><button class="btn btn-primary" id="iv-start"><i data-lucide="mic" class="i"></i>Start interview</button></div></section>`;
+      return head + panel + `<section class="card panel"><h2>Set up an interview</h2><p class="sec-sub">Choose a role, style, difficulty, and question count. Your session can be resumed later.</p><div class="form" style="margin-top:18px"><div class="field wide"><label for="iv-role">Role</label><select class="sel" id="iv-role">${roles.map(r => `<option${r === cur ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></div><div class="field"><label for="iv-mode">Interview type</label><select class="sel" id="iv-mode">${MODES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div><div class="field"><label for="iv-level">Difficulty</label><select class="sel" id="iv-level">${LEVELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div><div class="field"><label for="iv-count">Questions</label><select class="sel" id="iv-count"><option>3</option><option selected>5</option><option>7</option></select></div></div><div class="modal-foot" style="justify-content:flex-start"><button class="btn btn-primary" id="iv-start" ${busy ? 'disabled' : ''}><i data-lucide="mic" class="i"></i>${busy ? 'Starting…' : 'Start interview'}</button></div>${error ? `<p class="msg err">${esc(error)}</p>` : ''}</section>` + list;
     }
-    const last = s.messages[s.messages.length - 1], pending = last.role === 'user' && !s.done, pct = Math.round(Math.min(s.answers, s.n) / s.n * 100);
-    return head + `<section class="card panel"><div class="panel-head" style="margin:0"><div><h2>${esc(s.role)} · ${esc(s.type)}</h2><p class="sec-sub">${s.done ? 'Interview complete.' : `Answered ${s.answers} of ${s.n} questions.`}</p></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">${!s.done ? `<button class="btn" data-iv="end" ${s.answers < 1 || pending ? 'disabled' : ''}>End and get summary</button>` : ''}<button class="btn" data-iv="new">${s.done ? 'New interview' : 'Cancel'}</button></div></div>
-      <div class="bar" style="margin-top:14px"><i style="width:${s.done ? 100 : pct}%"></i></div></section>
-      <section class="card chat"><div class="chat-log" id="iv-log" aria-live="polite">${s.messages.map(ai.bubble).join('')}${pending ? (err ? ai.errBox(err, 'data-iv="retry"') : ai.typing) : ''}</div>${s.done ? '' : ai.composer('iv-in', 'Type your answer…', pending)}</section>`;
+    const turns = interview.turns.map(turnView).join('');
+    const pending = answerDraft ? `<div class="msg user">${esc(answerDraft)}</div>` : '';
+    const pct = Math.round(interview.turnCount / interview.questionCount * 100);
+    const summary = interview.summary ? `<section class="card panel"><h2>Interview summary</h2><p>${esc(interview.summary.message)}</p><div class="checks two"><div><b>Strengths</b>${interview.summary.strengths.map(x => `<p>${esc(x)}</p>`).join('')}</div><div><b>Areas to improve</b>${interview.summary.areasToImprove.map(x => `<p>${esc(x)}</p>`).join('')}</div></div><h3>Next steps</h3><ol>${interview.summary.nextSteps.map(x => `<li>${esc(x)}</li>`).join('')}</ol><p class="sec-sub">Practice feedback uses the Relevance, Structure, Specificity, and Communication rubric. It does not predict hiring outcomes.</p></section>` : '';
+    return head + panel + `<section class="card panel"><div class="panel-head" style="margin:0"><div><h2>${esc(interview.role)} · ${esc(interview.mode)}</h2><p class="sec-sub">${interview.status === 'active' ? `Answered ${interview.turnCount} of ${interview.questionCount}` : 'Interview complete'} · ${esc(interview.difficulty)}</p></div><div style="display:flex;gap:8px"><button class="btn" data-iv="delete" ${busy ? 'disabled' : ''}>Delete</button><button class="btn btn-primary" data-iv="new" ${busy ? 'disabled' : ''}>New interview</button></div></div><div class="bar" style="margin-top:14px"><i style="width:${pct}%"></i></div></section><section class="card chat"><div class="chat-log" id="iv-log" aria-live="polite">${turns}${pending}${busy ? NexPath.ai.typing : ''}${error ? NexPath.ai.errBox(error, 'data-iv="retry"') : ''}</div>${interview.status === 'active' ? `<label class="switch-row" style="padding:8px 0"><span>Read interviewer replies aloud</span><input id="iv-speak" type="checkbox" ${speakReplies ? 'checked' : ''}></label><div class="composer"><textarea id="iv-answer" rows="2" placeholder="Type or record your answer" ${busy ? 'disabled' : ''}>${esc(answerDraft)}</textarea><button class="btn btn-primary" id="iv-send" ${busy ? 'disabled' : ''} aria-label="Send answer"><i data-lucide="send" class="i"></i></button></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn" data-iv="record" ${busy || !status.voiceAvailable ? 'disabled' : ''}><i data-lucide="mic" class="i"></i>${recording ? 'Stop recording' : 'Record answer'}</button><span class="sec-sub" role="status" aria-live="polite">${recording ? 'Listening…' : status.voiceAvailable ? 'Whisper tiny.en · Piper Amy low · audio stays local' : 'Speech models are loading; typing is available.'}</span></div>` : ''}</section>${summary}${list}`;
   }
-  function note(s, txt) { return `\n\n[Note to interviewer: ${txt}]`; }
-  function answer(text) {
-    const s = get(); s.answers++; const fin = s.answers >= s.n;
-    s.messages.push({ role: 'user', content: text, extra: note(s, fin ? `this was answer ${s.n} of ${s.n}, the last. Do not ask another question. Give the closing summary now.` : `the candidate has answered ${s.answers} of ${s.n} questions.`) });
-    if (fin) s.finishing = true; err = ''; set(s); NexPath.emit('change');
+  async function play(text) {
+    if (!status?.voiceAvailable) return NexPath.toast('Local speech models are not ready.', 'info');
+    try { const blob = await NexPath.api.synthesizeSpeech(text.slice(0, 2000)), url = URL.createObjectURL(blob), player = new Audio(url); player.onended = () => URL.revokeObjectURL(url); player.onerror = () => URL.revokeObjectURL(url); await player.play(); }
+    catch (e) { NexPath.toast(e.message, 'error'); }
   }
-  async function run() {
-    const s = get(); if (busy || !s || s.done || s.messages[s.messages.length - 1].role !== 'user') return;
-    busy = true; err = '';
+  async function sendAnswer(text = answerDraft) {
+    if (busy || !interview || interview.status !== 'active' || !text.trim()) return;
+    answerDraft = text.trim(); turnId ||= newId(); busy = true; error = ''; NexPath.emit('change');
     try {
-      const reply = await ai.chat({ system: sys(s), max_tokens: 1200, messages: s.messages.map(m => ({ role: m.role, content: m.content + (m.extra || '') })) });
-      s.messages.push({ role: 'assistant', content: reply });
-      if (s.finishing) { s.done = true; set(s); busy = false; return NexPath.logActivity('analysis', `Completed a mock interview for ${s.role}`); }
-      set(s);
-    } catch (e) { err = e.message; }
+      const result = await NexPath.api.answerInterview(interview.interviewId, answerDraft, turnId);
+      interview = result.interview; answerDraft = ''; turnId = ''; await loadHistory();
+      if (speakReplies && status.voiceAvailable) void play(result.nextQuestion || (result.interview.summary ? `${result.interview.summary.message} ${result.interview.summary.nextSteps.join('. ')}` : feedbackText(result.feedback)));
+      if (interview.status === 'finished') NexPath.logActivity('analysis', `Completed a mock interview for ${interview.role}`);
+    } catch (e) { error = e.message; }
     busy = false; NexPath.emit('change');
   }
+  async function record() {
+    if (recording && recorder) { recorder.stop(); return; }
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return NexPath.toast('Microphone recording is not supported. Type your answer instead.', 'error');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true }); recorder = new MediaRecorder(stream); const chunks = [];
+      recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      recorder.onstop = async () => {
+        recording = false; stream?.getTracks().forEach(t => t.stop()); stream = null; NexPath.emit('change');
+        try { const transcript = await NexPath.api.transcribeSpeech(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })); answerDraft = transcript.text; turnId = ''; NexPath.emit('change'); const input = $('#iv-answer'); if (input) { input.value = answerDraft; input.focus(); } NexPath.toast('Transcript ready. Review it, then send your answer.', 'success'); }
+        catch (e) { NexPath.toast(e.message, 'error'); }
+      };
+      recorder.start(); recording = true; NexPath.emit('change');
+    } catch (e) { NexPath.toast(e.name === 'NotAllowedError' ? 'Allow microphone access to record an answer.' : 'Could not start the microphone. You can type instead.', 'error'); }
+  }
   function bind() {
-    const start = $('#iv-start');
-    if (start) start.onclick = () => {
-      const n = +$('#iv-n').value;
-      set({ role: $('#iv-role').value, type: $('#iv-type').value, n, answers: 0, done: false, messages: [{ role: 'user', hidden: true, content: `Begin the interview now. Ask Question 1 of ${n}.` }] });
-      err = ''; NexPath.emit('change');
+    if (!status && !checking) void refresh();
+    const start = $('#iv-start'); if (start) start.onclick = async () => {
+      busy = true; error = ''; NexPath.emit('change');
+      try { interview = await NexPath.api.startInterview({ role: $('#iv-role').value, mode: $('#iv-mode').value, difficulty: $('#iv-level').value, questionCount: +$('#iv-count').value }); await loadHistory(); }
+      catch (e) { error = e.message; }
+      busy = false; NexPath.emit('change');
+      const first = interview?.turns.find(x => x.kind === 'question'); if (speakReplies && status.voiceAvailable && first) void play(first.content);
     };
-    if (!$('#iv-log')) return;
-    ai.wire('iv-in', answer); ai.scroll();
     document.querySelectorAll('[data-iv]').forEach(b => b.onclick = () => {
-      const s = get(), a = b.dataset.iv;
-      if (a === 'new') { storage.set('interview', null); err = ''; return NexPath.emit('change'); }
-      if (a === 'retry') { err = ''; run(); return NexPath.emit('change'); }
-      if (a === 'end') { s.messages.push({ role: 'user', hidden: true, content: 'Please end the interview now and give the closing summary based on my answers so far.' }); s.finishing = true; set(s); NexPath.emit('change'); }
+      const a = b.dataset.iv;
+      if (a === 'status') return void refresh();
+      if (a === 'record') return void record();
+      if (a === 'retry') return void sendAnswer();
+      if (a === 'new') { interview = null; answerDraft = ''; turnId = ''; error = ''; return NexPath.emit('change'); }
+      if (a === 'delete' && interview && confirm('Delete this interview and its saved answers?')) void NexPath.api.deleteInterview(interview.interviewId).then(async () => { interview = null; answerDraft = ''; turnId = ''; await loadHistory(); NexPath.emit('change'); }).catch(e => NexPath.toast(e.message, 'error'));
     });
-    const s = get(); if (s && !s.done && s.messages[s.messages.length - 1].role === 'user' && !err) run();
+    document.querySelectorAll('[data-iv-resume]').forEach(b => b.onclick = () => void NexPath.api.resumeInterview(b.dataset.ivResume).then(x => { interview = x; error = ''; answerDraft = ''; turnId = ''; NexPath.emit('change'); }).catch(e => NexPath.toast(e.message, 'error')));
+    document.querySelectorAll('[data-iv-speak]').forEach(b => b.onclick = () => { const t = interview?.turns[Number(b.dataset.ivSpeak)]; if (t) void play(t.kind === 'feedback' ? feedbackText(t.content) : t.content); });
+    const toggle = $('#iv-speak'); if (toggle) toggle.onchange = () => { speakReplies = toggle.checked; };
+    const input = $('#iv-answer'), send = $('#iv-send');
+    if (input && send) { input.oninput = () => { answerDraft = input.value; }; send.onclick = () => void sendAnswer(input.value); input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send.click(); } }; }
+    const log = $('#iv-log'); if (log) log.scrollTop = log.scrollHeight;
   }
   return { view, bind };
 })();
-
 </script>
 <script>
 /* Help & Support: searchable FAQ, real getting-started checklist, shortcuts, data export/delete.
@@ -1034,7 +1090,7 @@ NexPath.help = (() => {
     ['How is the Career Match card calculated?', 'It shows required skill evidence coverage from the canonical API catalog, for the role you selected in Skill Analysis. It updates when you edit evidence or change roles.'],
     ['How do I change the role I’m compared with?', 'Open Skill Analysis and pick a role from the dropdown. By default NexPath uses the target role in your profile when it matches one of the built-in roles.'],
     ['How does the Career Roadmap work?', 'It turns your missing core and nice-to-have skills into stages with steps you can tick off. When you re-analyze your resume and a skill now appears, that step drops out and your progress is recalculated.'],
-    ['How do I turn on the AI Career Mentor?', 'Enable NEXPATH_ENABLE_LOCAL_MODEL in the backend .env file and start Docker Compose with the ai profile. The first start downloads the local model. You never need to paste a provider key into this browser. Mock interviews are planned for Phase 4.'],
+    ['How do I turn on the AI Career Mentor and Mock Interviewer?', 'Set NEXPATH_ENABLE_LOCAL_MODEL=1 in nexpath-backend/.env and start Docker Compose with the ai profile. The first start downloads the local text and speech models into Docker volumes. The Mock Interviewer can take typed or microphone answers and reads replies aloud. Microphone access is optional; you never need to paste a provider key into this browser.'],
     ['The AI says it can’t connect or returns an error. What should I check?', 'Open Settings to check the local model status. Make sure Ollama is running and the configured model download completed. Your profile and progress remain available while the mentor is offline.'],
     ['Where is my data stored?', 'Profile and learning data are saved in PostgreSQL for this anonymous browser session. The session token stays in this browser tab so the app can load your data after a refresh. Export your data before closing the tab or clearing browser session data.'],
   ];

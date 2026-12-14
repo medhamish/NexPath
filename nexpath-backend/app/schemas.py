@@ -317,27 +317,93 @@ class MentorStatus(BaseModel):
     message: Annotated[str, Field(min_length=1, max_length=300)]
 
 
+class InterviewCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    role: Annotated[str, Field(min_length=2, max_length=200)]
+    mode: Literal["technical", "behavioral", "mixed"] = "mixed"
+    difficulty: Literal["beginner", "intermediate", "advanced"] = "beginner"
+    questionCount: int = Field(default=5, ge=3, le=7)
+
+
+class InterviewAnswerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: Annotated[str, Field(min_length=1, max_length=4_000, str_strip_whitespace=True)]
+    turnId: UUID
+
+
+class InterviewDimension(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Literal["Relevance", "Structure", "Specificity", "Communication"]
+    level: Literal["strong", "developing", "needs_practice"]
+    explanation: Annotated[str, Field(min_length=1, max_length=300)]
+
+
 class InterviewFeedback(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     strengths: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(max_length=5)
     improvements: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(max_length=5)
     evidence: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(max_length=5)
+    dimensions: list[InterviewDimension] = Field(min_length=4, max_length=4)
+    practiceSteps: list[Annotated[str, Field(min_length=1, max_length=300)]] = Field(min_length=1, max_length=3)
     rubricVersion: Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class InterviewSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    strengths: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(max_length=5)
+    areasToImprove: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(max_length=5)
+    nextSteps: list[Annotated[str, Field(min_length=1, max_length=300)]] = Field(min_length=1, max_length=3)
+    message: Annotated[str, Field(min_length=1, max_length=500)]
 
 
 class InterviewSession(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    interviewId: Annotated[str, Field(min_length=1, max_length=80)]
-    roleId: Annotated[str, Field(min_length=1, max_length=80)]
+    interviewId: UUID
+    role: Annotated[str, Field(min_length=1, max_length=200)]
     mode: Literal["technical", "behavioral", "mixed"]
     difficulty: Literal["beginner", "intermediate", "advanced"]
-    questionCount: int = Field(ge=1, le=20)
-    turnCount: int = Field(ge=0, le=20)
+    questionCount: int = Field(ge=3, le=7)
+    turnCount: int = Field(ge=0, le=7)
     status: Literal["active", "finished"]
-    turns: list[dict[str, JsonValue]] = Field(default_factory=list, max_length=40)
+    turns: list[dict[str, JsonValue]] = Field(default_factory=list, max_length=30)
+    summary: InterviewSummary | None = None
     rubricVersion: Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class InterviewAnswerResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    interview: InterviewSession
+    feedback: InterviewFeedback
+    nextQuestion: Annotated[str, Field(min_length=1, max_length=500)] | None = None
+
+
+class InterviewStatus(BaseModel):
+    enabled: bool
+    available: bool
+    modelId: Annotated[str, Field(max_length=160)] | None = None
+    status: Literal["disabled", "ready", "model_missing", "unavailable"]
+    message: Annotated[str, Field(min_length=1, max_length=300)]
+    voiceAvailable: bool = False
+    sttModel: Annotated[str, Field(max_length=100)] | None = None
+    ttsModel: Annotated[str, Field(max_length=100)] | None = None
+
+
+class SpeechTranscription(BaseModel):
+    text: Annotated[str, Field(min_length=1, max_length=4_000)]
+    modelId: Annotated[str, Field(max_length=100)]
+
+
+class SpeechText(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    text: Annotated[str, Field(min_length=1, max_length=2_000)]
 
 
 class SessionCreateResponse(BaseModel):
@@ -365,7 +431,7 @@ class StatePutResponse(BaseModel):
     key: StateKey
 
 
-class StateSnapshot(RootModel[dict[StateKey, JsonValue]]):
+class StateSnapshot(RootModel[dict[str, JsonValue]]):
     """All saved state keys for one authenticated browser session."""
 
 
