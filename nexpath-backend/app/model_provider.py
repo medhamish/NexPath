@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import os
+import threading
+import time
 from typing import Any, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -51,9 +53,9 @@ class OllamaProvider:
             raise ModelProviderError("invalid_model_configuration", "The configured local model ID is invalid.", 503)
         self.base_url = base_url.rstrip("/")
         self.model_id = model_id
+        self._warm_key = (self.base_url, self.model_id)
         self.timeout_seconds = min(180.0, max(3.0, timeout_seconds))
         self.cold_start_timeout_seconds = max(300.0, self.timeout_seconds)
-        self._model_warmed = False
 
     def _post_json(
         self, path: str, payload: dict[str, Any], limit: int = 32_000, timeout: float | None = None
@@ -119,6 +121,9 @@ class OllamaProvider:
         prompt_chars = sum(len(item.get("role", "")) + len(item.get("content", "")) for item in messages)
         if prompt_chars > 20_000:
             raise ModelProviderError("model_prompt_too_large", "The request context is too large. Remove some conversation history and retry.", 413)
+        with _WARM_LOCK:
+            warmed_at = _WARM_MODELS.get(self._warm_key)
+            model_warmed = warmed_at is not None and time.monotonic() - warmed_at < 240
         payload = self._post_json("/api/chat", {
             "model": self.model_id,
             "messages": messages,
@@ -126,7 +131,7 @@ class OllamaProvider:
             "think": False,
             "format": schema,
             "options": {"num_predict": min(1_600, max(64, max_tokens)), "temperature": 0.3},
-        }, timeout=self.timeout_seconds if self._model_warmed else self.cold_start_timeout_seconds)
+        }, timeout=self.timeout_seconds if model_warmed else self.cold_start_timeout_seconds)
         message = payload.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         if not isinstance(content, str) or len(content) > 12_000:
@@ -137,7 +142,8 @@ class OllamaProvider:
             raise ModelProviderError("invalid_model_response", "The local model returned an invalid response.", 502) from exc
         if not isinstance(decoded, dict):
             raise ModelProviderError("invalid_model_response", "The local model returned an invalid response.", 502)
-        self._model_warmed = True
+        with _WARM_LOCK:
+            _WARM_MODELS[self._warm_key] = time.monotonic()
         return decoded
 
 
@@ -153,3 +159,5 @@ def get_model_provider() -> ModelProvider:
     except ValueError:
         timeout = 120
     return OllamaProvider(base_url, os.getenv("NEXPATH_MODEL", "qwen3:4b-instruct-2507-q4_K_M"), timeout)
+_WARM_LOCK = threading.Lock()
+_WARM_MODELS: dict[tuple[str, str], float] = {}

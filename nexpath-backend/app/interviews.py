@@ -126,4 +126,8 @@ def delete_all_interviews(db: Session, session_id: UUID) -> None:
 
 
 def exported_interviews(db: Session, session_id: UUID) -> list[dict[str, Any]]:
-    return [item.model_dump(mode="json") for item in list_interviews(db, session_id)]
+    rows = db.scalars(
+        select(InterviewRecord).where(InterviewRecord.session_id == session_id)
+        .order_by(InterviewRecord.created_at.desc())
+    ).all()
+    return [_view(row).model_dump(mode="json") for row in rows]

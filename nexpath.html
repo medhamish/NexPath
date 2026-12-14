@@ -18,6 +18,7 @@ button{cursor:pointer;background:none;border:0}
 a{color:inherit;text-decoration:none}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.skip-link{position:fixed;top:8px;left:8px;z-index:200;background:var(--surface);color:var(--ink);padding:10px 14px;border:2px solid var(--accent);border-radius:8px;transform:translateY(-160%)}.skip-link:focus{transform:none}
 .i{width:18px;height:18px;stroke-width:1.75;flex:none}
 .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:10px;font-weight:600;font-size:14px;border:1px solid var(--line);background:var(--surface);transition:background .15s,border-color .15s,transform .1s}
 .btn:hover{border-color:var(--bd3);background:var(--surface2)}.btn:active{transform:scale(.98)}
@@ -208,6 +209,7 @@ textarea{background:var(--surface)}
 <script src="https://unpkg.com/lucide@0.441.0/dist/umd/lucide.min.js" defer></script>
 </head>
 <body>
+<a class="skip-link" href="#view">Skip to main content</a>
 <div class="shell">
   <aside class="sidebar" id="sidebar" aria-label="Primary">
     <a class="logo" href="#overview"><span class="logo-mark"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19V5l14 14V5"/></svg></span>NexPath</a>
@@ -427,6 +429,7 @@ window.NexPath = (() => {
     initialize: initializeApi,
     reset: resetState,
     async exportState() { await flushDirty(); return request('/state'); },
+    async exportAllData() { await flushDirty(); return request('/export'); },
     async analyzeResume(file) {
       const body = new FormData(); body.append('resume', file, file.name);
       return request('/resumes/analyze', { method: 'POST', body });
@@ -1093,6 +1096,8 @@ NexPath.help = (() => {
     ['How do I turn on the AI Career Mentor and Mock Interviewer?', 'Set NEXPATH_ENABLE_LOCAL_MODEL=1 in nexpath-backend/.env and start Docker Compose with the ai profile. The first start downloads the local text and speech models into Docker volumes. The Mock Interviewer can take typed or microphone answers and reads replies aloud. Microphone access is optional; you never need to paste a provider key into this browser.'],
     ['The AI says it can’t connect or returns an error. What should I check?', 'Open Settings to check the local model status. Make sure Ollama is running and the configured model download completed. Your profile and progress remain available while the mentor is offline.'],
     ['Where is my data stored?', 'Profile and learning data are saved in PostgreSQL for this anonymous browser session. The session token stays in this browser tab so the app can load your data after a refresh. Export your data before closing the tab or clearing browser session data.'],
+    ['How long is my data kept?', 'An anonymous session expires 90 days after it is created. After expiry, the token stops working; expired records are removed by the operator cleanup task. Local AI runs in your Docker services, and only the context you select is included in mentor requests. Interview answers are saved until you delete them or the session expires.'],
+    ['Can I export or delete everything I saved?', 'Use Export my data to download your saved profile, resume summary, activity, mentor conversation, interviews and roadmap versions. Use Delete all data to remove saved feature data from this session. Closing the tab removes its session token from this browser, but saved server data remains until the retention cleanup runs.'],
   ];
   const act = () => storage.get('activity', []);
   function steps() {
@@ -1114,13 +1119,13 @@ NexPath.help = (() => {
       <div id="faq">${FAQ.map(([q, a]) => `<details class="faq"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}</div>
       <p class="sec-sub" id="faq-none" hidden style="margin-top:8px">No questions match your search.</p></section>
     <div class="grid2 ra-grid"><section class="card panel"><h2>Your data</h2><p class="sec-sub" style="margin:4px 0 16px">Saved in PostgreSQL for this browser session. Provider credentials are not accepted or included in exports.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-hp="export"><i data-lucide="download" class="i"></i>Export my data</button><button class="btn" data-hp="delete"><i data-lucide="trash-2" class="i"></i>Delete all data</button></div></section>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-hp="export"><i data-lucide="download" class="i"></i>Export my data</button><button class="btn" data-hp="delete"><i data-lucide="trash-2" class="i"></i>Delete all data</button></div><p class="sec-sub" style="margin-top:12px">Anonymous sessions expire 90 days after creation. Mentor requests include only selected context and bounded history; interviewer requests include your active answer.</p></section>
     <section class="card panel"><h2>Shortcuts</h2><dl class="plist" style="margin-top:12px;grid-template-columns:1fr"><div><dt>Send a chat message</dt><dd>Enter (Shift+Enter for a new line)</dd></div><div><dt>Close dialogs, menus and the mobile menu</dt><dd>Esc</dd></div></dl></section></div>
     ${SUPPORT_EMAIL ? `<section class="card panel"><h2>Contact us</h2><p class="sec-sub" style="margin:4px 0 16px">Can’t find what you need?</p><a class="btn btn-primary" href="mailto:${esc(SUPPORT_EMAIL)}?subject=NexPath%20support"><i data-lucide="mail" class="i"></i>Email support</a></section>` : ''}`;
   }
   async function exportData() {
     let out;
-    try { out = await NexPath.api.exportState(); }
+    try { out = await NexPath.api.exportAllData(); }
     catch (e) { return toast(e.message, 'error'); }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }));

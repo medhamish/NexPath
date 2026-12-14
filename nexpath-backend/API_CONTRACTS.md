@@ -9,6 +9,7 @@ Implemented endpoints are under `/api/v1`. The API version is independent of the
 ## Session and authorization
 
 - `POST /api/v1/session` creates an anonymous session and returns `{ "token": "<64 lowercase hex characters>", "sessionId": "<UUID>" }`.
+- Anonymous sessions expire 90 days after creation. Expired bearer tokens receive `401`; an operator retention task deletes expired session rows and their related feature data.
 - State, upload, and match routes require `Authorization: Bearer <token>`. The health checks and read-only catalog are public.
 - PostgreSQL stores only the SHA-256 token hash. Keep the token in browser `sessionStorage`; never log it or store provider credentials in browser state.
 
@@ -27,6 +28,7 @@ Implemented endpoints are under `/api/v1`. The API version is independent of the
 - `GET /api/v1/state` returns the saved allowlisted state object for the current session. Unset keys are omitted.
 - `PUT /api/v1/state/{key}` accepts `{ "value": <JSON> }` and returns `{ "ok": true, "key": "..." }`.
 - `DELETE /api/v1/state` clears saved application state for the current session and returns `{ "ok": true }`.
+- `GET /api/v1/export` downloads an authenticated JSON export containing saved state, all interview records, and all persisted roadmap versions. It is marked `Cache-Control: no-store`.
 - A state value is limited to 100 KB. The path key is a typed allowlist; unknown keys are rejected.
 - `ai` and `prefs` are not server state keys. Provider secrets are never accepted. Theme and reduced-motion preferences remain browser presentation settings.
 
@@ -45,6 +47,8 @@ Implemented endpoints are under `/api/v1`. The API version is independent of the
 - `POST /api/v1/mentor/messages` accepts `{ "message": "...", "contextKeys": ["role", "skills", "roadmap"] }`. The message is limited to 1,500 characters; there can be no more than three distinct context keys. Context is opt-in per message. `role` sends a resolved catalog role, `skills` sends canonical names/status and a bounded comparison summary without evidence excerpts, and `roadmap` sends the current plan summary and up to eight next steps. Names, college, raw resume text, and evidence excerpts are never sent.
 - The backend sends at most the latest eight conversation messages, caps prompt and generated output sizes, applies a 35-second default provider timeout, and permits eight requests per minute per session by default. Provider and validation failures are returned as safe typed errors; prompt text and provider response bodies are not logged.
 - The response contains the answer, model/prompt/schema versions, selected context keys, and the bounded persisted conversation. The mentor history in the existing `mentorChat` state is limited to the latest 20 messages (10 exchanges), included in `/api/v1/state` export, and cleared by `DELETE /api/v1/mentor/conversation` or `DELETE /api/v1/state`.
+- Mentor and voice request throttling is per API process and per anonymous session; multi-worker or multi-replica deployments need a shared rate-limit store or edge limit before exposure.
+- `GET /api/v1/health` is process liveness and `/api/v1/ready` checks PostgreSQL. Authenticated `/api/v1/ops/metrics` reports in-memory per-route request counts and cumulative durations; `/api/v1/ops/version` reports the application and current Alembic revision. Metrics reset on process restart and are not a substitute for external monitoring.
 - `NEXPATH_MODEL_PROVIDER` currently selects `ollama`; `NEXPATH_MODEL`, `OLLAMA_BASE_URL`, `NEXPATH_MODEL_TIMEOUT_SECONDS`, and `NEXPATH_MENTOR_REQUESTS_PER_MINUTE` are server-side settings. Do not add the Ollama endpoint or provider secrets to frontend configuration.
 
 | Key | Shape / rule |

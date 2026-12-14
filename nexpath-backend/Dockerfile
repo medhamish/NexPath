@@ -11,5 +11,6 @@ COPY nexpath-backend/alembic ./alembic
 COPY nexpath-backend/alembic.ini ./alembic.ini
 COPY nexpath.html /nexpath.html
 
+USER 10001:10001
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: nexpath
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nexpath-local-dev}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - nexpath-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -16,6 +16,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    restart: unless-stopped
 
   migrate:
     build:
@@ -40,11 +41,12 @@ services:
       NEXPATH_MODEL: ${NEXPATH_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
       NEXPATH_MODEL_TIMEOUT_SECONDS: ${NEXPATH_MODEL_TIMEOUT_SECONDS:-120}
       NEXPATH_MENTOR_REQUESTS_PER_MINUTE: ${NEXPATH_MENTOR_REQUESTS_PER_MINUTE:-8}
+      NEXPATH_VOICE_REQUESTS_PER_MINUTE: ${NEXPATH_VOICE_REQUESTS_PER_MINUTE:-12}
       NEXPATH_ENABLE_VOICE: ${NEXPATH_ENABLE_VOICE:-1}
       NEXPATH_VOICE_URL: http://voice:8001
       OLLAMA_BASE_URL: http://ollama:11434
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -53,13 +55,14 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+    restart: unless-stopped
 
   frontend:
     build:
       context: ..
       dockerfile: nexpath-backend/Dockerfile.frontend
     ports:
-      - "${WEB_PORT:-8080}:80"
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
     depends_on:
       api:
         condition: service_healthy
@@ -70,7 +73,7 @@ services:
     image: ollama/ollama:latest
     profiles: ["ai"]
     ports:
-      - "${OLLAMA_PORT:-11434}:11434"
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     volumes:
       - nexpath-models:/root/.ollama
     healthcheck:
@@ -108,7 +111,7 @@ services:
         if [ ! -f "/models/piper/$${PIPER_VOICE}.onnx" ]; then
           python -m piper_tts.download_voices --data-dir /models/piper "$${PIPER_VOICE}";
         fi &&
-        python -m uvicorn voice_service:app --host 0.0.0.0 --port 8001
+        python -m uvicorn voice_service:app --host 0.0.0.0 --port 8001 --no-access-log
     volumes:
       - nexpath-voice-models:/models
     healthcheck:

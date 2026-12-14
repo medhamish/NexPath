@@ -1,9 +1,20 @@
 from fastapi.testclient import TestClient
+from datetime import datetime, timedelta, timezone
 
 
 def test_health_and_readiness(client: TestClient) -> None:
-    assert client.get("/api/v1/health").json() == {"status": "ok"}
+    alive = client.get("/api/v1/health")
+    assert alive.json() == {"status": "ok"}
+    assert alive.headers.get("x-request-id")
+    assert alive.headers["x-content-type-options"] == "nosniff"
     assert client.get("/api/v1/ready").json() == {"status": "ready", "database": "connected"}
+
+
+def test_operational_metrics_are_authenticated_and_route_scoped(client: TestClient, session_headers) -> None:
+    response = client.get("/api/v1/ops/metrics", headers=session_headers)
+    assert response.status_code == 200
+    assert response.json()["scope"] == "this_api_process_since_startup"
+    assert client.get("/api/v1/ops/metrics").status_code == 401
 
 
 def test_anonymous_session_and_state_lifecycle(client: TestClient) -> None:
@@ -31,6 +42,74 @@ def test_state_requires_valid_session(client: TestClient) -> None:
     response = client.get("/api/v1/state")
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthorized"
+
+
+def test_expired_session_token_is_rejected(client: TestClient, monkeypatch) -> None:
+    created = client.post("/api/v1/session")
+    headers = {"Authorization": f"Bearer {created.json()['token']}"}
+    class ExpiredClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            value = datetime.now(timezone.utc) + timedelta(days=91)
+            return value if tz else value.replace(tzinfo=None)
+    monkeypatch.setattr("app.security.datetime", ExpiredClock)
+    result = client.get("/api/v1/state", headers=headers)
+    assert result.status_code == 401
+    assert result.json()["error"]["code"] == "unauthorized"
+
+
+def test_complete_data_export_includes_saved_state_and_roadmap(client: TestClient, session_headers) -> None:
+    profile = {
+        "name": "Learner", "college": "Example", "degree": "B.Tech", "branch": "CSE",
+        "year": "3rd year", "gradYear": "2027", "interests": "Data", "role": "Data Analyst",
+    }
+    assert client.put("/api/v1/state/profile", headers=session_headers, json={"value": profile}).status_code == 200
+    created = client.post("/api/v1/roadmaps/generate", headers=session_headers, json={"roleId": "data-analyst"})
+    assert created.status_code == 200
+    response = client.get("/api/v1/export", headers=session_headers)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    exported = response.json()
+    assert exported["state"]["profile"]["name"] == "Learner"
+    assert exported["roadmaps"][0]["planId"] == created.json()["planId"]
+    assert "nexpath-data-export.json" in response.headers["content-disposition"]
+
+
+def test_voice_synthesis_is_rate_limited_per_session(client: TestClient, session_headers, monkeypatch) -> None:
+    monkeypatch.setenv("NEXPATH_ENABLE_VOICE", "1")
+    monkeypatch.setenv("NEXPATH_VOICE_REQUESTS_PER_MINUTE", "1")
+    monkeypatch.setattr("app.main._voice_call", lambda *_args, **_kwargs: (b"wav", "audio/wav"))
+    first = client.post("/api/v1/speech/synthesize", headers=session_headers, json={"text": "Hello."})
+    second = client.post("/api/v1/speech/synthesize", headers=session_headers, json={"text": "Again."})
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert second.headers["retry-after"] == "60"
+
+
+def test_upload_body_limit_rejects_oversized_request_before_parsing(client: TestClient) -> None:
+    result = client.post(
+        "/api/v1/resumes/analyze",
+        content=b"x" * (6 * 1024 * 1024 + 1),
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    assert result.status_code == 413
+    assert result.json()["error"]["code"] == "upload_too_large"
+
+
+def test_delete_all_removes_relational_roadmap_and_interview_records(
+    client: TestClient, session_headers, monkeypatch
+) -> None:
+    monkeypatch.setattr("app.interviews.first_question", lambda *_args: "Tell me about a project.")
+    plan = client.post("/api/v1/roadmaps/generate", headers=session_headers, json={"roleId": "data-analyst"})
+    interview = client.post("/api/v1/interviews", headers=session_headers, json={
+        "role": "Data Analyst", "mode": "behavioral", "difficulty": "beginner", "questionCount": 3,
+    })
+    assert plan.status_code == interview.status_code == 200
+    deleted = client.delete("/api/v1/state", headers=session_headers)
+    assert deleted.status_code == 200
+    assert client.get("/api/v1/state", headers=session_headers).json() == {}
+    assert client.get("/api/v1/interviews", headers=session_headers).json() == []
+    assert client.get("/api/v1/roadmaps/history?roleId=data-analyst", headers=session_headers).json() == []
 
 
 def test_state_rejects_unknown_keys_and_invalid_profiles(client: TestClient, session_headers: dict[str, str]) -> None:
