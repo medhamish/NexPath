@@ -18,7 +18,7 @@ docker compose up --build
 
 The database is stored in the `nexpath-postgres` named volume. `docker compose down` stops the services and preserves database contents. Use `docker compose down -v` only when you intend to delete the local database.
 
-The optional local model uses Ollama's `qwen3:4b-instruct-2507-q4_K_M` text model (about 2.5 GB). Its weights are downloaded once into the `nexpath-models` named volume; they are not committed to Git or copied into the application images. This enables the server-mediated AI Career Mentor and optional roadmap text drafting. To start the model and download the weights, set `NEXPATH_ENABLE_LOCAL_MODEL=1` in `.env`, then run:
+The optional local model uses Ollama's `qwen3:4b-instruct-2507-q4_K_M` text model (about 2.5 GB). Its weights are downloaded once into the `nexpath-models` named volume; they are not committed to Git or copied into the application images. This enables the server-mediated AI Career Mentor and optional short-plan roadmap text drafting (bounded by `NEXPATH_ROADMAP_MODEL_TIMEOUT_SECONDS`; longer plans use deterministic copy immediately). To start the model and download the weights, set `NEXPATH_ENABLE_LOCAL_MODEL=1` in `.env`, then run:
 
 ```powershell
 docker compose --profile ai up --build
@@ -26,7 +26,7 @@ docker compose --profile ai up --build
 
 The first model pull downloads about 2.5 GB and can take a while. Later starts reuse the volume. Mentor requests use only the context categories the learner selects, are limited to 8 per minute per session by default, and keep the latest 20 messages (10 exchanges) until the learner clears them or deletes all session data. Settings reports whether Ollama and the configured model are ready. The browser never receives the Ollama endpoint. Roadmap generation uses the model only to rewrite learner-facing text; skills, ordering, effort, and resource IDs remain validated by application code. If the model is unavailable or returns invalid content, roadmap generation uses the deterministic plan. To disable model features, set `NEXPATH_ENABLE_LOCAL_MODEL=0` and start without the `ai` profile.
 
-The AI Mock Interviewer adds local voice input and spoken replies to the same `ai` profile. Its speech weights are downloaded once into `nexpath-voice-models`, separate from the Docker image and Git: [Whisper tiny.en](https://github.com/ggml-org/whisper.cpp/tree/master/models) (75 MiB, English STT) and [Piper Amy low](https://github.com/OHF-Voice/piper1-gpl) (about 61 MiB, English TTS). Speech model runtimes load on demand and release their memory after each operation, so they do not remain resident beside Ollama. Mic recordings are capped at 15 MB, temporarily spooled only as required for transcription, then discarded; learners review the transcript before sending it. Typed answers work when speech models or browser microphone access are unavailable. Speech uploads and synthesized audio are available only through the authenticated API.
+The AI Mock Interviewer adds local voice input and spoken replies to the same `ai` profile. Its speech weights are downloaded once into `nexpath-voice-models`, separate from the Docker image and Git: [Whisper tiny.en](https://github.com/ggml-org/whisper.cpp/tree/master/models) (75 MiB, English STT) and [Piper Amy low](https://github.com/OHF-Voice/piper1-gpl) (about 61 MiB, English TTS). The voice service loads both small models once and keeps them warm for the container's lifetime so each spoken reply and transcript avoids model reload latency. Answer requests stream the next question as soon as the interviewer model finishes drafting it, so the browser can speak it while feedback generation completes. Mic recordings are capped at 15 MB, temporarily spooled only as required for transcription, then discarded; learners review the transcript before sending it. Typed answers work when speech models or browser microphone access are unavailable. Speech uploads and synthesized audio are available only through the authenticated API.
 
 For a fresh setup, copy `.env.example` to `.env` before running Compose. The checked-in values are for private local development only.
 
@@ -92,6 +92,7 @@ State and resume-analysis routes require `Authorization: Bearer <token>`. Health
 | GET | `/api/v1/interviews` | List recent interview sessions |
 | GET | `/api/v1/interviews/{id}` | Resume or review an interview |
 | POST | `/api/v1/interviews/{id}/answers` | Submit one bounded answer and receive rubric feedback |
+| POST | `/api/v1/interviews/{id}/answers/stream` | Submit an answer and stream the next question before full feedback finishes |
 | DELETE | `/api/v1/interviews/{id}` | Delete an interview and its answers |
 | GET | `/api/v1/interviews/status` | Check interviewer and local speech model status |
 | POST | `/api/v1/speech/transcribe` | Transcribe ephemeral audio with local Whisper |

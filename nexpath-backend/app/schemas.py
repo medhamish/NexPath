@@ -18,6 +18,7 @@ class StateKey(StrEnum):
     ACTIVITY = "activity"
     NOTIFS_READ = "notifsRead"
     SKILL_ROLE = "skillRole"
+    ROADMAP_PREFS = "roadmapPrefs"
     ROADMAP_DONE = "roadmapDone"
     TASKS = "tasks"
     MENTOR_CHAT = "mentorChat"
@@ -28,6 +29,7 @@ class MentorContextKey(StrEnum):
     ROLE = "role"
     SKILLS = "skills"
     ROADMAP = "roadmap"
+    RESUME = "resume"
 
 
 class StudentProfile(BaseModel):
@@ -76,6 +78,25 @@ class SkillEvidence(BaseModel):
     source: Literal["resume", "learner"] = "resume"
 
 
+class ResumeAtsCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: Annotated[str, Field(min_length=1, max_length=80)]
+    label: Annotated[str, Field(min_length=1, max_length=120)]
+    passed: bool
+    points: int = Field(ge=0)
+    maxPoints: int = Field(ge=1)
+    detail: Annotated[str, Field(max_length=300)] | None = None
+
+
+class ResumeAtsScore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    score: int = Field(ge=0, le=100)
+    checks: list[ResumeAtsCheck] = Field(default_factory=list, max_length=30)
+    basis: Literal["resume_readiness_heuristics"] = "resume_readiness_heuristics"
+
+
 class ResumeAnalysis(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -86,6 +107,7 @@ class ResumeAnalysis(BaseModel):
     sections: dict[str, bool] = Field(default_factory=dict)
     contact: dict[str, bool] = Field(default_factory=dict)
     wordCount: int | None = Field(default=None, ge=0)
+    ats: ResumeAtsScore | None = None
     catalogVersion: Annotated[str, Field(min_length=1, max_length=80)] = "2026.1"
 
 
@@ -210,6 +232,7 @@ class RoadmapPlan(BaseModel):
     targetWeeks: int | None = Field(default=None, ge=1, le=260)
     availableWeeks: int | None = Field(default=None, ge=1, le=260)
     availableHours: float | None = Field(default=None, gt=0, le=20_800)
+    evidenceKey: str | None = Field(default=None, max_length=2000)
     estimatedWeeks: int = Field(ge=1, le=520)
     totalEffortMinMinutes: int = Field(ge=0, le=1_000_000)
     totalEffortMaxMinutes: int = Field(ge=0, le=1_000_000)
@@ -231,6 +254,27 @@ class RoadmapPlan(BaseModel):
             raise ValueError("Choose either targetDate or targetWeeks, not both.")
         if self.totalEffortMaxMinutes < self.totalEffortMinMinutes:
             raise ValueError("totalEffortMaxMinutes must be greater than or equal to totalEffortMinMinutes.")
+        return self
+
+
+class RoadmapPreferences(BaseModel):
+    """Learner-selected roadmap role and timeline, independent of the full profile."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    roleId: Annotated[str | None, Field(min_length=1, max_length=80)] = None
+    weeklyHours: float | None = Field(default=None, ge=0.5, le=80)
+    targetWeeks: int | None = Field(default=None, ge=1, le=260)
+    targetDate: date | None = None
+
+    @model_validator(mode="after")
+    def horizon_is_valid(self) -> "RoadmapPreferences":
+        if self.targetDate is not None and self.targetDate < date.today():
+            raise ValueError("targetDate must be today or later.")
+        if self.targetDate is not None and self.targetDate > date.today() + timedelta(weeks=260):
+            raise ValueError("targetDate must be within the next 260 weeks.")
+        if self.targetDate is not None and self.targetWeeks is not None:
+            raise ValueError("Choose either targetDate or targetWeeks, not both.")
         return self
 
 
@@ -276,7 +320,7 @@ class MentorMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: Annotated[str, Field(min_length=1, max_length=2_000)]
     createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    contextKeys: list[MentorContextKey] = Field(default_factory=list, max_length=3)
+    contextKeys: list[MentorContextKey] = Field(default_factory=list, max_length=4)
     modelId: Annotated[str, Field(max_length=160)] | None = None
     promptVersion: Annotated[str, Field(max_length=80)] | None = None
     schemaVersion: Annotated[str, Field(max_length=80)] | None = None
@@ -286,7 +330,9 @@ class MentorRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     message: Annotated[str, Field(min_length=1, max_length=1_500)]
-    contextKeys: list[MentorContextKey] = Field(default_factory=list, max_length=3)
+    contextKeys: list[MentorContextKey] = Field(
+        default_factory=lambda: list(MentorContextKey), max_length=4
+    )
 
     @model_validator(mode="after")
     def context_keys_are_unique(self) -> "MentorRequest":
@@ -302,7 +348,7 @@ class MentorResponse(BaseModel):
     modelId: Annotated[str, Field(min_length=1, max_length=160)]
     promptVersion: Annotated[str, Field(min_length=1, max_length=80)]
     schemaVersion: Annotated[str, Field(min_length=1, max_length=80)]
-    contextKeys: list[MentorContextKey] = Field(max_length=3)
+    contextKeys: list[MentorContextKey] = Field(max_length=4)
     conversation: list[MentorMessage] = Field(max_length=20)
 
 
@@ -407,8 +453,45 @@ class SpeechText(BaseModel):
 
 
 class SessionCreateResponse(BaseModel):
-    token: str = Field(description="Opaque bearer token. Store in sessionStorage; never log it.")
+    token: str = Field(description="Opaque bearer token. Store locally for persistence; never log it.")
     sessionId: UUID
+
+
+class AuthRegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    email: Annotated[str, Field(min_length=3, max_length=320)]
+    password: Annotated[str, Field(min_length=8, max_length=128)]
+
+
+class AuthLoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: Annotated[str, Field(min_length=3, max_length=320)]
+    password: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class AuthUser(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    email: str
+    name: str
+
+
+class AuthResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str
+    sessionId: UUID
+    user: AuthUser
+
+
+class AuthMeResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user: AuthUser | None = None
 
 
 class StateValueRequest(BaseModel):

@@ -82,7 +82,17 @@ def generate_roadmap(
     if role is None:
         raise ApiError(422, "unknown_role", "Choose a role from the NexPath catalog.")
     state = read_state(db, session.id)
-    profile = state.get("profile") or {}
+    profile = dict(state.get("profile") or {})
+    prefs = state.get("roadmapPrefs") or {}
+    if prefs.get("weeklyHours") is not None:
+        profile["weeklyHours"] = prefs["weeklyHours"]
+    if "targetWeeks" in prefs or "targetDate" in prefs:
+        profile.pop("targetWeeks", None)
+        profile.pop("targetDate", None)
+        if prefs.get("targetWeeks") is not None:
+            profile["targetWeeks"] = prefs["targetWeeks"]
+        if prefs.get("targetDate") is not None:
+            profile["targetDate"] = prefs["targetDate"]
     previous = db.scalars(
         select(RoadmapPlanRecord)
         .where(RoadmapPlanRecord.session_id == session.id, RoadmapPlanRecord.role_id == role_id)

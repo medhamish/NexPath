@@ -140,7 +140,7 @@ h2{font-size:17px;letter-spacing:-.01em;font-weight:700}
 .ra-busy{display:flex;gap:16px;align-items:center}
 .spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--accent-soft);border-top-color:var(--accent);animation:sp .8s linear infinite;flex:none}
 @keyframes sp{to{transform:rotate(360deg)}}
-.checks.two{grid-template-columns:1fr 1fr}.ra-grid{align-items:start;margin-top:20px}
+.checks.two{grid-template-columns:repeat(2,minmax(0,1fr))}.ra-grid{align-items:start;margin-top:20px}
 @media(max-width:420px){.checks.two{grid-template-columns:1fr}}
 .ra-dbg{margin-top:14px;font-size:13px;color:var(--ink2)}.ra-dbg summary{cursor:pointer;font-weight:600}.ra-pre{white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,monospace;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;max-height:260px;overflow:auto;margin-top:8px}
 .sel{padding:9px 12px;border:1px solid var(--bd2);border-radius:10px;background:var(--surface);font-size:14px;max-width:100%}
@@ -204,13 +204,154 @@ textarea{background:var(--surface)}
 .tag-over{font-size:11px;font-weight:700;color:var(--err);margin-left:6px}
 @media(max-width:1024px){.cal-wrap{grid-template-columns:1fr}}
 @media(max-width:640px){.cal-day{min-height:46px;padding:5px;font-size:13px}.cal-grid{gap:4px}.cal-stats{gap:8px}.cal-stats .card{padding:12px}}
+.auth-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at top left,var(--accent-soft),transparent 46%),var(--bg)}
+.auth-card{width:100%;max-width:430px;padding:28px}
+.auth-brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.02em;margin-bottom:18px}
+.auth-card h1{font-size:24px;margin-bottom:4px}
+.auth-switch{display:flex;gap:4px;margin:18px 0 4px;padding:4px;background:var(--surface2);border-radius:10px}
+.auth-switch button{flex:1;padding:8px;border-radius:8px;font-weight:600;font-size:14px;color:var(--ink2)}
+.auth-switch button.on{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.auth-card .form{grid-template-columns:1fr}
+.auth-card .field{margin-top:12px}
+.auth-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:18px;flex-wrap:wrap}
+.auth-message{background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;color:var(--ink2);margin-top:18px}
+.pop.menu .acct{padding:8px 10px;font-size:12px;color:var(--ink3);border-bottom:1px solid var(--line);margin-bottom:4px;overflow-wrap:anywhere}
+.iv-page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.iv-pill{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border:1px solid var(--line);border-radius:20px;background:var(--surface);color:var(--ink2);font-size:12px;font-weight:600}
+.iv-pill .i{width:14px;height:14px;color:var(--ok)}
+.iv-mark{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),var(--accent-hover));color:#fff;box-shadow:0 8px 20px rgba(79,70,229,.22);flex:none}
+.iv-mark .i{width:22px;height:22px}
+.iv-mark.ok{background:linear-gradient(135deg,var(--ok),var(--ok-ink));box-shadow:0 8px 20px rgba(14,159,110,.18)}
+.iv-mark.warn{background:var(--surface2);color:var(--err);border:1px solid var(--line);box-shadow:none}
+.iv-setup{position:relative;overflow:hidden}
+.iv-setup::after{content:"";position:absolute;right:-90px;top:-110px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,var(--accent-soft),transparent 68%);pointer-events:none}
+.iv-setup-head{display:flex;gap:14px;align-items:center;position:relative;z-index:1}
+.iv-setup-head h2{margin:0}
+.iv-form{gap:14px;margin-top:20px;position:relative;z-index:1}
+.iv-form .sel{width:100%}
+.iv-setup-foot{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:20px;position:relative;z-index:1}
+.iv-hint{display:inline-flex;gap:7px;align-items:center;color:var(--ink3);font-size:13px;margin:0}
+.iv-hint .i{width:15px;height:15px}
+.iv-loading{display:flex;gap:14px;align-items:center}
+.iv-loading b{display:block;font-size:15px}
+.iv-count{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:0 7px;border-radius:20px;background:var(--surface2);color:var(--ink2);font-size:12px;font-weight:700}
+.iv-history{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.iv-history-item{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);transition:border-color .15s,transform .15s,background .15s}
+.iv-history-item:hover{border-color:var(--accent);transform:translateY(-1px);background:var(--surface2)}
+.iv-history-item .stat-ico{width:34px;height:34px;border-radius:10px}
+.iv-history-item .stat-ico .i{width:16px;height:16px}
+.iv-hi-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
+.iv-hi-main b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iv-hi-main small{font-size:12px;color:var(--ink3)}
+.iv-tag{display:inline-flex;align-items:center;padding:3px 9px;border-radius:20px;background:var(--surface2);color:var(--ink2);font-size:11px;font-weight:700;text-transform:capitalize}
+.iv-tag.live{background:var(--accent-soft);color:var(--accent-ink)}
+.iv-session-top{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.iv-session-title{display:flex;gap:12px;align-items:center;min-width:0}
+.iv-session-title h2{margin:0;font-size:18px}
+.iv-meta{display:flex;gap:7px;flex-wrap:wrap;margin-top:6px}
+.iv-session-actions{display:flex;gap:8px;flex-wrap:wrap}
+.iv-progress-row{display:flex;justify-content:space-between;align-items:center;margin-top:16px;color:var(--ink2);font-size:13px;font-weight:600}
+.iv-bar{margin-top:7px;height:9px}
+.iv-bar i{background:linear-gradient(90deg,var(--accent),var(--accent-hover))}
+.iv-chat .chat-log{padding:18px 20px;gap:15px;background:linear-gradient(180deg,var(--hero-to),var(--surface) 200px)}
+.iv-log-item{display:flex;flex-direction:column;gap:6px;max-width:86%;align-items:flex-start}
+.iv-log-item.user{align-self:flex-end;align-items:flex-end}
+.iv-log-item.ai{align-self:flex-start}
+.iv-log-item.stretch{align-self:stretch;max-width:100%}
+.iv-label{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3)}
+.iv-label .i{width:13px;height:13px}
+.iv-log-item .msg{max-width:100%;font-size:14px}
+.iv-log-item .msg.user{white-space:pre-wrap;box-shadow:0 4px 14px rgba(79,70,229,.18)}
+.iv-log-item .msg.ai{background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:4px;box-shadow:var(--shadow);padding:13px 15px}
+.iv-msg-actions{display:flex;gap:6px}
+.btn.iv-sm{padding:6px 11px;border-radius:8px;font-size:12px;gap:5px}
+.btn.iv-sm .i{width:14px;height:14px}
+.iv-feedback{width:100%;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow)}
+.iv-feedback-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px}
+.iv-feedback-head h3{font-size:15px;margin-top:2px}
+.iv-kicker{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+.iv-feedback-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.iv-note{padding:11px 12px;border-radius:11px;border:1px solid var(--line);background:var(--surface2)}
+.iv-note.ok{border-color:var(--ok-bd);background:var(--ok-bg2)}
+.iv-note b{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2)}
+.iv-note.ok b{color:var(--ok-ink)}
+.iv-note b .i{width:15px;height:15px;color:var(--accent)}
+.iv-note.ok b .i{color:var(--ok)}
+.iv-note p{font-size:13px;color:var(--ink);margin-top:4px}
+.iv-evidence{margin-top:11px;padding:10px 12px;border-left:3px solid var(--bd3);background:var(--surface2);border-radius:0 10px 10px 0}
+.iv-evidence b{font-size:12px;color:var(--ink2)}
+.iv-evidence p{font-size:13px;color:var(--ink2);margin-top:2px}
+.iv-dims{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.iv-dim{padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.iv-dim-top{display:flex;justify-content:space-between;gap:6px;align-items:center;flex-wrap:wrap}
+.iv-dim-top b{font-size:12px}
+.iv-dim small{display:block;font-size:12px;line-height:1.45;color:var(--ink3);margin-top:4px}
+.iv-level{font-size:10px;font-weight:700;padding:2px 7px;border-radius:20px;border:1px solid transparent;text-transform:capitalize;white-space:nowrap}
+.iv-level-strong{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-bd)}
+.iv-level-developing{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--bd3)}
+.iv-level-needs_practice{background:var(--surface2);color:var(--err);border-color:var(--line)}
+.iv-practice{display:flex;gap:8px;align-items:flex-start;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--accent-soft);color:var(--accent-ink);font-size:13px}
+.iv-practice .i{width:16px;height:16px;margin-top:1px}
+.iv-practice b{font-weight:700}
+.iv-thinking{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.iv-thinking .msg.typing{padding:12px 14px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow)}
+.iv-thinking small{color:var(--ink3);font-size:12px}
+.iv-compose{border-top:1px solid var(--line);padding:13px 14px 14px;background:var(--surface)}
+.iv-compose-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.iv-toggle{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:var(--ink2);cursor:pointer}
+.iv-toggle input{accent-color:var(--accent);width:15px;height:15px;cursor:pointer}
+.iv-composer{padding:0;border-top:0;align-items:flex-end}
+.iv-composer textarea{min-height:56px}
+.iv-composer .btn{padding:10px 13px}
+.iv-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.iv-record.recording{border-color:var(--err);color:var(--err);background:var(--surface2)}
+.iv-voice-status{display:inline-flex;align-items:center;gap:6px;color:var(--ink3);font-size:12px}
+.iv-voice-status.live{color:var(--err);font-weight:600}
+.iv-dot{width:8px;height:8px;border-radius:50%;background:var(--err);animation:ivpulse 1.2s infinite}
+@keyframes ivpulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.78)}}
+.iv-summary-grid{margin-top:16px}
+.iv-summary-box{padding:13px 14px;border:1px solid var(--line);border-radius:11px;background:var(--surface2)}
+.iv-summary-box b{font-size:12px;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em}
+.iv-summary-box ul{padding-left:18px;margin:6px 0 0;font-size:13px;color:var(--ink)}
+.iv-nextsteps{margin-top:16px}
+.iv-nextsteps h3{font-size:14px;margin-bottom:6px}
+.iv-nextsteps ol{padding-left:20px;font-size:13px;color:var(--ink2)}
+.iv-nextsteps li+li{margin-top:4px}
+.iv-disclaimer{display:flex;gap:7px;align-items:flex-start;margin-top:14px;color:var(--ink3);font-size:12px}
+.iv-disclaimer .i{width:14px;height:14px;margin-top:2px}
+.spin.sm{width:16px;height:16px;border-width:2px}
+@media(max-width:860px){.iv-history{grid-template-columns:1fr}.iv-dims{grid-template-columns:1fr 1fr}}
+@media(max-width:640px){.iv-feedback-grid{grid-template-columns:1fr}.iv-log-item{max-width:94%}.iv-composer{flex-direction:column;align-items:stretch}.iv-composer .btn{justify-content:center}.iv-setup-head{align-items:flex-start}.iv-session-actions{width:100%}.iv-session-actions .btn{flex:1;justify-content:center}}
+@media(max-width:420px){.iv-dims{grid-template-columns:1fr}}
 
 </style>
 <script src="https://unpkg.com/lucide@0.441.0/dist/umd/lucide.min.js" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#view">Skip to main content</a>
-<div class="shell">
+<div class="auth-wrap" id="auth-screen" hidden>
+  <section class="card auth-card">
+    <div class="auth-brand"><span class="logo-mark"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19V5l14 14V5"/></svg></span>NexPath</div>
+    <h1 id="auth-title">Sign in to NexPath</h1>
+    <p class="sec-sub" id="auth-sub">Your analyzed resume, skills, roadmap and mentor context stay with your account.</p>
+    <div class="auth-switch" role="tablist" aria-label="Account access">
+      <button type="button" class="on" data-auth-mode="login" role="tab" aria-selected="true">Sign in</button>
+      <button type="button" data-auth-mode="register" role="tab" aria-selected="false">Create account</button>
+    </div>
+    <form id="auth-form" class="form" novalidate>
+      <div class="field" id="auth-name-field" hidden><label for="auth-name">Full name</label><input id="auth-name" name="name" type="text" autocomplete="name" placeholder="Asha Sharma"></div>
+      <div class="field"><label for="auth-email">Email</label><input id="auth-email" name="email" type="email" autocomplete="email" placeholder="you@example.com"></div>
+      <div class="field"><label for="auth-password">Password</label><input id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="At least 8 characters"></div>
+    </form>
+    <p class="ra-err" id="auth-error" role="alert" hidden></p>
+    <div class="auth-foot">
+      <button class="btn btn-primary" id="auth-submit" type="button"><i data-lucide="log-in" class="i"></i><span>Sign in</span></button>
+      <button class="link" id="auth-guest" type="button">Continue as guest</button>
+    </div>
+    <p class="auth-message"><b>Why sign in?</b> An account keeps your analyzed resume and every feature’s context available after reloads, browser restarts, and sign-ins on another device.</p>
+  </section>
+</div>
+<div class="shell" id="app-shell" hidden>
   <aside class="sidebar" id="sidebar" aria-label="Primary">
     <a class="logo" href="#overview"><span class="logo-mark"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19V5l14 14V5"/></svg></span>NexPath</a>
     <nav>
@@ -238,9 +379,12 @@ textarea{background:var(--surface)}
         <div class="pop-wrap">
           <button class="profile-btn" id="profile-btn" aria-label="Account menu" aria-expanded="false"><span class="avatar sm" id="top-avatar"></span><i data-lucide="chevron-down" class="i"></i></button>
           <div class="pop card menu" id="profile-pop" hidden>
+            <div class="acct" id="acct-summary"></div>
             <button data-act="edit-profile"><i data-lucide="user-round-pen" class="i"></i>Edit profile</button>
             <button data-go="settings"><i data-lucide="settings" class="i"></i>Settings</button>
+            <button data-act="account" id="menu-account"><i data-lucide="log-in" class="i"></i>Sign in / Create account</button>
             <button data-act="reset"><i data-lucide="rotate-ccw" class="i"></i>Reset saved data</button>
+            <button data-act="logout" id="menu-logout" hidden><i data-lucide="log-out" class="i"></i>Sign out</button>
           </div>
         </div>
       </div>
@@ -263,12 +407,13 @@ textarea{background:var(--surface)}
 /* NexPath core: synchronous state cache, FastAPI persistence adapter, event bus and toasts. */
 window.NexPath = (() => {
   const PREFIX = 'nexpath:';
-  const API_KEYS = ['profile', 'resume', 'match', 'activity', 'notifsRead', 'skillRole', 'roadmapDone', 'tasks', 'mentorChat', 'interview'];
+  const API_KEYS = ['profile', 'resume', 'match', 'activity', 'notifsRead', 'skillRole', 'roadmapPrefs', 'roadmapDone', 'tasks', 'mentorChat', 'interview'];
   const state = new Map();
   const dirty = new Map();
   const API_BASE = String(window.NEXPATH_API_BASE_URL || window.location.origin).replace(/\/+$/, '');
   let sessionToken = '';
   let sessionId = '';
+  let currentUser = null;
   let catalog = { catalogVersion: '', roles: [], skills: [] };
   let profileResolution = { status: 'unmatched', query: '', role: null, matches: [] };
   let apiReady = false;
@@ -284,7 +429,11 @@ window.NexPath = (() => {
     try { response = await fetch(`${API_BASE}/api/v1${path}`, { ...options, headers }); }
     catch { throw new Error('Could not reach the NexPath API. Check that the FastAPI server is running, then retry.'); }
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error?.message || data.detail || `NexPath API returned ${response.status}.`);
+    if (!response.ok) {
+      const error = new Error(data.error?.message || data.detail || `NexPath API returned ${response.status}.`);
+      error.status = response.status; error.code = data.error?.code || '';
+      throw error;
+    }
     return data;
   }
 
@@ -305,10 +454,24 @@ window.NexPath = (() => {
   }
 
   function readToken(key) {
-    try { return sessionStorage.getItem(key) || ''; } catch { return ''; }
+    try {
+      const persistent = localStorage.getItem(key);
+      if (persistent) return persistent;
+      const legacy = sessionStorage.getItem(key);
+      if (legacy) { localStorage.setItem(key, legacy); sessionStorage.removeItem(key); return legacy; }
+    } catch {}
+    return '';
   }
   function saveToken(key, value) {
-    try { sessionStorage.setItem(key, value); } catch {}
+    try { localStorage.setItem(key, value); sessionStorage.removeItem(key); } catch {}
+  }
+  function clearToken() {
+    try {
+      localStorage.removeItem('nexpath:session-token');
+      localStorage.removeItem('nexpath:session-id');
+      sessionStorage.removeItem('nexpath:session-token');
+      sessionStorage.removeItem('nexpath:session-id');
+    } catch {}
   }
 
   async function resolveRole(query) {
@@ -344,14 +507,23 @@ window.NexPath = (() => {
     sessionToken = readToken('nexpath:session-token');
     sessionId = readToken('nexpath:session-id');
     if (!sessionToken) {
-      const created = await request('/session', { method: 'POST' }, false);
-      sessionToken = created.token;
-      sessionId = created.sessionId;
-      saveToken('nexpath:session-token', sessionToken);
-      saveToken('nexpath:session-id', sessionId);
+      const error = new Error('Sign in or continue as guest to open NexPath.');
+      error.code = 'auth_required';
+      throw error;
     }
 
-    let serverState = await request('/state');
+    let serverState;
+    try {
+      const me = await request('/auth/me');
+      currentUser = me.user || null;
+      serverState = await request('/state');
+    } catch (error) {
+      if (error.status === 401) {
+        clearToken();
+        sessionToken = ''; sessionId = ''; currentUser = null; apiReady = false;
+      }
+      throw error;
+    }
     const legacy = legacyState();
     for (const [key, value] of Object.entries(legacy)) {
       if (Object.prototype.hasOwnProperty.call(serverState, key)) continue;
@@ -370,7 +542,50 @@ window.NexPath = (() => {
     const targetRole = (state.get('profile') || {}).role || '';
     profileResolution = await resolveRole(targetRole);
     apiReady = true;
-    return { sessionId, state: Object.fromEntries(state) };
+    return { sessionId, state: Object.fromEntries(state), user: currentUser };
+  }
+
+  async function startGuest() {
+    localStorage.removeItem(PREFIX + 'ai');
+    if (!sessionToken) {
+      const created = await request('/session', { method: 'POST' }, false);
+      sessionToken = created.token;
+      sessionId = created.sessionId;
+      currentUser = null;
+      saveToken('nexpath:session-token', sessionToken);
+      saveToken('nexpath:session-id', sessionId);
+    }
+    return initializeApi();
+  }
+
+  async function loginAccount(email, password) {
+    if (apiReady) await flushDirty();
+    const data = await request('/auth/login', {
+      method: 'POST', body: JSON.stringify({ email, password }),
+    }, false);
+    sessionToken = data.token; sessionId = data.sessionId; currentUser = data.user;
+    saveToken('nexpath:session-token', sessionToken);
+    saveToken('nexpath:session-id', sessionId);
+    return data;
+  }
+
+  async function registerAccount(name, email, password) {
+    if (apiReady) await flushDirty();
+    const data = await request('/auth/register', {
+      method: 'POST', body: JSON.stringify({ name, email, password }),
+    });
+    sessionToken = data.token; sessionId = data.sessionId; currentUser = data.user;
+    saveToken('nexpath:session-token', sessionToken);
+    saveToken('nexpath:session-id', sessionId);
+    return data;
+  }
+
+  async function logoutAccount() {
+    try { if (sessionToken) await request('/auth/logout', { method: 'POST' }); }
+    finally {
+      clearToken(); sessionToken = ''; sessionId = ''; currentUser = null; apiReady = false;
+      dirty.clear(); state.clear();
+    }
   }
 
   async function resetState() {
@@ -427,6 +642,14 @@ window.NexPath = (() => {
   const api = {
     baseUrl: API_BASE,
     initialize: initializeApi,
+    startGuest,
+    login: loginAccount,
+    register: registerAccount,
+    logout: logoutAccount,
+    flush: flushDirty,
+    hasToken: () => !!readToken('nexpath:session-token'),
+    get user() { return currentUser; },
+    get isAccount() { return !!currentUser; },
     reset: resetState,
     async exportState() { await flushDirty(); return request('/state'); },
     async exportAllData() { await flushDirty(); return request('/export'); },
@@ -457,6 +680,64 @@ window.NexPath = (() => {
     async answerInterview(id, answer, turnId) {
       return request(`/interviews/${encodeURIComponent(id)}/answers`, { method: 'POST', body: JSON.stringify({ answer, turnId }) });
     },
+    async answerInterviewStream(id, answer, turnId, onEvent) {
+      if (!API_BASE || API_BASE === 'null') throw new Error('Open NexPath from the FastAPI server, not as a local file.');
+      const headers = { Accept: 'application/x-ndjson', 'Content-Type': 'application/json' };
+      if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+      let response;
+      try {
+        response = await fetch(`${API_BASE}/api/v1/interviews/${encodeURIComponent(id)}/answers/stream`, {
+          method: 'POST', headers, body: JSON.stringify({ answer, turnId }),
+        });
+      } catch {
+        throw new Error('Could not reach the NexPath API. Check that the FastAPI server is running, then retry.');
+      }
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const error = new Error(data.error?.message || data.detail || `NexPath API returned ${response.status}.`);
+        error.status = response.status; error.code = data.error?.code || '';
+        throw error;
+      }
+      if (!response.body) {
+        return await request(`/interviews/${encodeURIComponent(id)}/answers`, { method: 'POST', body: JSON.stringify({ answer, turnId }) });
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '', finalResponse = null;
+      const handleLine = line => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        let event;
+        try { event = JSON.parse(trimmed); }
+        catch { throw new Error('The interviewer returned an invalid streamed reply. Try again.'); }
+        if (onEvent) onEvent(event);
+        if (event.type === 'done' && event.response) finalResponse = event.response;
+        else if (event.type === 'error') {
+          const error = new Error(event.error?.message || 'The interviewer could not complete this turn. Retry the same turn.');
+          error.code = event.error?.code || '';
+          throw error;
+        }
+      };
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let newline;
+          while ((newline = buffer.indexOf('\n')) >= 0) {
+            const line = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
+            handleLine(line);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) handleLine(buffer);
+      } finally {
+        try { reader.releaseLock(); } catch {}
+      }
+      if (!finalResponse) throw new Error('The interviewer could not complete this turn. Retry the same turn.');
+      return finalResponse;
+    },
     async deleteInterview(id) { return request(`/interviews/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
     async transcribeSpeech(blob) {
       const body = new FormData(); body.append('audio', blob, 'answer.webm');
@@ -470,9 +751,64 @@ window.NexPath = (() => {
       if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error?.message || 'Could not play local speech audio.'); }
       return response.blob();
     },
-    async sendMentorMessage(message, contextKeys) {
+    async sendMentorMessage(message, contextKeys, onDelta) {
       if (!await flushDirty()) throw new Error(syncError || 'Could not save your NexPath data. Retry before sending a mentor message.');
-      return request('/mentor/messages', { method: 'POST', body: JSON.stringify({ message, contextKeys }) });
+      if (!API_BASE || API_BASE === 'null') throw new Error('Open NexPath from the FastAPI server, not as a local file.');
+      const headers = { Accept: 'application/x-ndjson', 'Content-Type': 'application/json' };
+      if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+      let response;
+      try {
+        response = await fetch(`${API_BASE}/api/v1/mentor/messages/stream`, {
+          method: 'POST', headers, body: JSON.stringify({ message, contextKeys }),
+        });
+      } catch {
+        throw new Error('Could not reach the NexPath API. Check that the FastAPI server is running, then retry.');
+      }
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const error = new Error(data.error?.message || data.detail || `NexPath API returned ${response.status}.`);
+        error.status = response.status; error.code = data.error?.code || '';
+        throw error;
+      }
+      if (!response.body) throw new Error('This browser cannot stream the mentor reply. Update your browser and retry.');
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '', finalResponse = null;
+      const handleLine = line => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        let event;
+        try { event = JSON.parse(trimmed); }
+        catch { throw new Error('The mentor returned an invalid streamed reply. Try again.'); }
+        if (event.type === 'delta' && typeof event.text === 'string') {
+          if (onDelta) onDelta(event.text);
+        } else if (event.type === 'done' && event.response) {
+          finalResponse = event.response;
+        } else if (event.type === 'error') {
+          const error = new Error(event.error?.message || 'The mentor could not complete the reply. Try again.');
+          error.code = event.error?.code || '';
+          throw error;
+        }
+      };
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let newline;
+          while ((newline = buffer.indexOf('\n')) >= 0) {
+            const line = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
+            handleLine(line);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) handleLine(buffer);
+      } finally {
+        try { reader.releaseLock(); } catch {}
+      }
+      if (!finalResponse) throw new Error('The mentor could not complete the reply. Try again.');
+      return finalResponse;
     },
     async clearMentorConversation() { const result = await request('/mentor/conversation', { method: 'DELETE' }); storage.replace('mentorChat', []); return result; },
     get catalog() { return catalog; },
@@ -560,10 +896,12 @@ NexPath.profile = (() => {
   }
   function open() {
     const p = get(), m = document.getElementById('modal'), form = document.getElementById('profile-form');
+    const accountName = String(NexPath.api.user?.name || '').trim();
     form.innerHTML = FIELDS.map(f => {
+      const value = p[f.key] ?? (f.key === 'name' && accountName ? accountName : f.default) ?? '';
       const input = f.type === 'select'
         ? `<select id="f-${f.key}" name="${f.key}"><option value="">Select…</option>${f.options.map(o => `<option ${p[f.key] === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
-        : `<input id="f-${f.key}" name="${f.key}" type="${f.type}" ${f.min ? `min="${f.min}"` : ''} ${f.max ? `max="${f.max}"` : ''} ${f.step ? `step="${f.step}"` : ''} value="${NexPath.esc(p[f.key] ?? f.default ?? '')}" placeholder="${f.ph || ''}" autocomplete="off">`;
+        : `<input id="f-${f.key}" name="${f.key}" type="${f.type}" ${f.min ? `min="${f.min}"` : ''} ${f.max ? `max="${f.max}"` : ''} ${f.step ? `step="${f.step}"` : ''} value="${NexPath.esc(value)}" placeholder="${f.ph || ''}" autocomplete="off">`;
       return `<div class="field${f.wide ? ' wide' : ''}"><label for="f-${f.key}">${f.label}</label>${input}${f.hint ? `<small>${f.hint}</small>` : ''}<span class="err" id="e-${f.key}"></span></div>`;
     }).join('');
     m.hidden = false; document.body.classList.add('lock');
@@ -574,7 +912,9 @@ NexPath.profile = (() => {
     const form = document.getElementById('profile-form');
     document.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', close));
     document.addEventListener('keydown', e => e.key === 'Escape' && close());
-    document.getElementById('profile-save').addEventListener('click', () => {
+    document.getElementById('profile-save').addEventListener('click', async () => {
+      const saveButton = document.getElementById('profile-save');
+      if (saveButton.disabled) return;
       const v = Object.fromEntries(new FormData(form));
       Object.keys(v).forEach(k => v[k] = v[k].trim());
       v.weeklyHours = Number(v.weeklyHours || 5);
@@ -587,7 +927,12 @@ NexPath.profile = (() => {
       });
       const first = Object.keys(errs)[0];
       if (first) { document.getElementById('f-' + first).focus(); return NexPath.toast('Fix the highlighted fields to save.', 'error'); }
-      save(v); close(); NexPath.toast('Profile saved.', 'success');
+      saveButton.disabled = true; saveButton.textContent = 'Saving…';
+      save(v);
+      const persisted = await NexPath.api.flush();
+      saveButton.disabled = false; saveButton.textContent = 'Save profile';
+      if (!persisted) return NexPath.toast('Could not save your profile to your account. Check your connection and try again.', 'error');
+      close(); NexPath.toast('Profile saved.', 'success');
     });
   }
   return { FIELDS, get, completion, open, close, init };
@@ -621,9 +966,20 @@ NexPath.resume = (() => {
       ? `Learner-provided evidence · Updated ${when} · ${total} skills`
       : `Analyzed ${when} · ${r.wordCount || 0} words · ${total} skills in your evidence`;
     const contact = r.contact || {};
+    const ats = r.ats;
+    const atsScore = ats && Number.isFinite(Number(ats.score)) ? Math.max(0, Math.min(100, Math.round(Number(ats.score)))) : null;
+    const atsChecks = (ats?.checks || []).map(check => `<div class="check${check.passed ? ' done' : ''}" title="${esc(check.detail || '')}"><b><i data-lucide="${check.passed ? 'check-circle-2' : 'circle-dashed'}" class="i"></i>${esc(check.label)}</b><span>${esc(check.points)}/${esc(check.maxPoints)} pts</span></div>`).join('');
+    const atsCurrent = !!ats?.checks?.some(check => check.id === 'achievement_evidence');
+    const atsPanel = atsScore === null
+      ? `<section class="card panel" style="margin-top:20px"><div class="panel-head" style="margin:0"><div><h2>ATS readiness score</h2><p class="sec-sub">Re-analyze your resume to generate a score from structure, contact details and detected skills.</p></div></div></section>`
+      : `<section class="card panel" style="margin-top:20px"><div class="panel-head" style="margin-bottom:14px"><div><h2>ATS readiness score</h2><p class="sec-sub">A deterministic checklist score for structure, contact details and detected skills. It is a heuristic, not a guarantee for any specific ATS.</p></div><div class="stat" style="padding:0"><div class="stat-ico${atsScore >= 70 ? ' ok' : ''}"><i data-lucide="file-check" class="i"></i></div><div><div class="val">${atsScore}/100</div><small>${atsScore >= 75 ? 'Strong' : atsScore >= 50 ? 'Needs some work' : 'Needs attention'}</small></div></div></div>
+      ${!atsCurrent ? `<p class="ra-note">This saved score uses the previous checklist. Re-analyze this resume to calculate a score with the stricter achievement criteria.</p>` : ''}
+      <div class="pct"><strong>${atsScore}%</strong><div class="bar" role="progressbar" aria-label="ATS readiness score" aria-valuenow="${atsScore}" aria-valuemin="0" aria-valuemax="100"><i style="width:${atsScore}%"></i></div></div>
+      ${atsChecks ? `<div class="checks two">${atsChecks}</div>` : ''}</section>`;
     const evidenceList = evidence.map(item => `<li><b>${esc(item.name)}</b><small>${item.source === 'learner' ? 'Added by you' : `Resume evidence · ${Math.round((item.confidence || 0) * 100)}% confidence`}</small>${item.evidence ? `<blockquote>${esc(item.evidence)}</blockquote>` : ''}</li>`).join('');
     return `<section class="card panel"><div class="panel-head" style="margin:0"><div class="stat" style="padding:0"><div class="stat-ico ok"><i data-lucide="file-check" class="i"></i></div><div><div class="val" style="font-size:17px">${esc(r.fileName)}</div><p>${summaryLine}</p></div></div>
-      <div style="display:flex;gap:8px"><button class="btn" data-ra="replace"><i data-lucide="refresh-cw" class="i"></i>Analyze another</button><button class="btn" data-ra="remove"><i data-lucide="trash-2" class="i"></i>Remove</button></div></div></section>
+      <div style="display:flex;gap:8px"><button class="btn" data-ra="replace"><i data-lucide="refresh-cw" class="i"></i>${atsScore !== null && !atsCurrent ? 'Re-analyze for updated score' : 'Analyze another'}</button><button class="btn" data-ra="remove"><i data-lucide="trash-2" class="i"></i>Remove</button></div></div></section>
+      ${atsPanel}
       <div class="grid2 ra-grid"><section class="card panel"><div class="panel-head"><div><h2>Review your skills</h2><p class="sec-sub">Remove incorrect detections or add a skill you want to include.</p></div></div>
       ${groupsHtml || '<p class="sec-sub">No catalog skills were found. You can add skills below.</p>'}
       <div class="form" style="margin-top:14px"><div class="field wide"><label for="ra-add-skill">Add a skill</label><select id="ra-add-skill"><option value="">Choose a catalog skill</option>${options}</select></div></div><button class="btn" type="button" data-ra="add-skill">Add selected skill</button>
@@ -646,17 +1002,47 @@ NexPath.resume = (() => {
     if (file.size > MAX) return fail('That file is over 5 MB. Upload a smaller version.');
     $('#ra-body').innerHTML = busy('Uploading and analyzing your resume…'); icons();
     try {
+      await NexPath.api.flush();
       const analysis = await NexPath.api.analyzeResume(file);
       NexPath.setResume(analysis);
       toast('Resume analyzed. Review the detected skills before comparing.', 'success');
     } catch (error) { fail(error.message || 'We couldn’t analyze that file. Check the file and try again.'); }
   }
 
-  function saveEditedResume(r, message) {
+  function saveEditedResume(r, message, notify = true) {
     storage.set('resume', r);
     storage.set('match', null);
     NexPath.logActivity('analysis', message);
-    toast(message, 'success');
+    if (notify) toast(message, 'success');
+  }
+
+  function addSkill(skill, notify = true) {
+    const r = storage.get('resume') || { fileName: 'Learner-provided skills', analyzedAt: new Date().toISOString(), skills: {}, evidence: [], sections: {}, contact: {}, wordCount: 0, catalogVersion: NexPath.api.catalog.catalogVersion };
+    if ((r.evidence || []).some(item => item.skillId === skill.skillId && item.status === 'present')) {
+      return { changed: false, message: 'That skill is already included.', resume: r };
+    }
+    const next = {
+      ...r,
+      skills: { ...(r.skills || {}), [skill.category]: [...new Set([...(r.skills?.[skill.category] || []), skill.name])] },
+      evidence: [...(r.evidence || []), { skillId: skill.skillId, name: skill.name, status: 'present', confidence: 1, evidence: 'Added by the learner; not detected in resume text.', source: 'learner' }],
+    };
+    const message = `Added ${skill.name} to learner-provided skills`;
+    saveEditedResume(next, message, notify);
+    return { changed: true, message, resume: next };
+  }
+
+  function removeSkill(skillId, notify = true) {
+    const r = storage.get('resume');
+    const item = (r?.evidence || []).find(row => row.skillId === skillId);
+    if (!r || !item) return { changed: false, message: 'That skill is no longer in your evidence.', resume: r };
+    const next = {
+      ...r,
+      evidence: r.evidence.filter(row => row.skillId !== skillId),
+      skills: Object.fromEntries(Object.entries(r.skills || {}).map(([category, names]) => [category, names.filter(name => name !== item.name)]).filter(([, names]) => names.length)),
+    };
+    const message = `Removed ${item.name} from supplied evidence`;
+    saveEditedResume(next, message, notify);
+    return { changed: true, message, resume: next };
   }
 
   function bind() {
@@ -677,22 +1063,16 @@ NexPath.resume = (() => {
       if (button.dataset.ra === 'add-skill') {
         const select = $('#ra-add-skill'), skill = catalogSkills().find(item => item.skillId === select?.value);
         if (!skill) return toast('Choose a skill from the catalog first.', 'error');
-        const r = storage.get('resume') || { fileName: 'Learner-provided skills', analyzedAt: new Date().toISOString(), skills: {}, evidence: [], sections: {}, contact: {}, wordCount: 0, catalogVersion: NexPath.api.catalog.catalogVersion };
-        if ((r.evidence || []).some(item => item.skillId === skill.skillId && item.status === 'present')) return toast('That skill is already included.', 'info');
-        r.skills[skill.category] = [...new Set([...(r.skills[skill.category] || []), skill.name])];
-        r.evidence = [...(r.evidence || []), { skillId: skill.skillId, name: skill.name, status: 'present', confidence: 1, evidence: 'Added by the learner; not detected in resume text.', source: 'learner' }];
-        saveEditedResume(r, `Added ${skill.name} to learner-provided skills`); return;
+        const result = addSkill(skill);
+        if (!result.changed) toast(result.message, 'info');
+        return;
       }
     });
     document.querySelectorAll('[data-remove-skill]').forEach(button => button.onclick = () => {
-      const id = button.dataset.removeSkill, r = storage.get('resume'); if (!r) return;
-      const item = (r.evidence || []).find(row => row.skillId === id); if (!item) return;
-      r.evidence = r.evidence.filter(row => row.skillId !== id);
-      r.skills = Object.fromEntries(Object.entries(r.skills || {}).map(([category, names]) => [category, names.filter(name => name !== item.name)]).filter(([, names]) => names.length));
-      saveEditedResume(r, `Removed ${item.name} from supplied evidence`);
+      removeSkill(button.dataset.removeSkill);
     });
   }
-  return { view, bind };
+  return { view, bind, addSkill, removeSkill };
 })();
 
 </script>
@@ -706,6 +1086,9 @@ NexPath.skillAnalysis = (() => {
   const roles = () => NexPath.api.catalog.roles || [];
   const names = () => roles().map(role => role.title);
   const roleByChoice = choice => roles().find(role => role.roleId === choice || role.title === choice);
+  const catalogSkills = () => NexPath.api.catalog.skills || [];
+  const presentEvidence = () => (storage.get('resume')?.evidence || []).filter(item => item.status === 'present');
+  const hasUploadedResume = () => { const resume = storage.get('resume'); return !!resume && resume.fileName !== 'Learner-provided skills'; };
   const currentRoleRecord = () => {
     const selected = roleByChoice(storage.get('skillRole'));
     if (selected) return selected;
@@ -713,23 +1096,49 @@ NexPath.skillAnalysis = (() => {
     return resolved?.status === 'resolved' && resolved.role ? resolved.role : null;
   };
   const currentRole = () => currentRoleRecord()?.title || roles()[0]?.title || '';
+  const roleFit = (role, evidence = presentEvidence()) => {
+    const have = new Set(evidence.map(item => item.skillId));
+    const required = role.requiredSkills || [], preferred = role.preferredSkills || [];
+    const requiredMatched = required.filter(skill => have.has(skill.skillId));
+    const preferredMatched = preferred.filter(skill => have.has(skill.skillId));
+    return {
+      role, requiredMatched, preferredMatched,
+      pct: required.length ? Math.round(100 * requiredMatched.length / required.length) : 0,
+      totalMatched: requiredMatched.length + preferredMatched.length,
+    };
+  };
+  const rankedFits = (evidence = presentEvidence()) => roles().map(role => roleFit(role, evidence))
+    .filter(fit => fit.totalMatched > 0)
+    .sort((a, b) => b.pct - a.pct || b.totalMatched - a.totalMatched || b.preferredMatched.length - a.preferredMatched.length);
 
   function compute(name = currentRole()) {
     const role = roleByChoice(name) || currentRoleRecord();
     const empty = { matched: [], missing: [] };
-    const match = storage.get('match');
-    const evidence = (storage.get('resume')?.evidence || []).filter(item => item.status === 'present');
-    const currentKey = role ? role.roleId + ':' + fingerprint(evidence) : '';
-    const active = role && match?.roleId === role.roleId && syncedKey === currentKey ? match : null;
-    const core = active?.required || empty, nice = active?.preferred || empty;
+    const evidence = presentEvidence();
+    const evidenceById = new Map(evidence.map(item => [item.skillId, item]));
+    const groupFor = skillRows => {
+      const matched = [], missing = [];
+      for (const skill of skillRows || []) {
+        const source = evidenceById.get(skill.skillId);
+        if (source) matched.push({ ...source, status: 'present' });
+        else missing.push({
+          skillId: skill.skillId, name: skill.name, status: 'missing', confidence: null,
+          evidence: 'Not found in the evidence you provided; this does not mean you lack the skill.', source: 'resume',
+        });
+      }
+      return { matched, missing };
+    };
+    const core = role ? groupFor(role.requiredSkills) : empty, nice = role ? groupFor(role.preferredSkills) : empty;
     const known = new Set([...(role?.requiredSkills || []), ...(role?.preferredSkills || [])].map(item => item.skillId));
     const extra = evidence.filter(item => !known.has(item.skillId)).map(item => item.name);
+    const currentKey = role ? role.roleId + ':' + fingerprint(evidence) : '';
+    const requiredTotal = role?.requiredSkills.length || 0;
     return {
       core: { have: core.matched.map(item => item.name), miss: core.missing.map(item => item.name), matched: core.matched, missing: core.missing },
       nice: { have: nice.matched.map(item => item.name), miss: nice.missing.map(item => item.name), matched: nice.matched, missing: nice.missing },
-      extra, pct: active?.score || 0, roleId: role?.roleId,
-      pending: !!role && syncedKey !== currentKey,
-      requiredTotal: role?.requiredSkills.length || 0, preferredTotal: role?.preferredSkills.length || 0,
+      extra, pct: requiredTotal ? Math.round(100 * core.matched.length / requiredTotal) : 0, roleId: role?.roleId,
+      pending: !!role && syncedKey !== currentKey && failedKey !== currentKey,
+      requiredTotal, preferredTotal: role?.preferredSkills.length || 0,
     };
   }
 
@@ -749,14 +1158,14 @@ NexPath.skillAnalysis = (() => {
     const role = currentRoleRecord(); if (!role) return;
     const previousMatch = storage.get('match');
     if (previousMatch && previousMatch.roleId !== role.roleId) storage.set('match', null);
-    const evidence = (storage.get('resume')?.evidence || []).filter(item => item.status === 'present');
+    const evidence = presentEvidence();
     const key = role.roleId + ':' + fingerprint(evidence);
     if (syncedKey === key || pendingKeys.has(key) || failedKey === key) return;
     pendingKeys.add(key);
     try {
       const result = await NexPath.api.compareRole(role.roleId);
       const latestRole = currentRoleRecord();
-      const latestEvidence = (storage.get('resume')?.evidence || []).filter(item => item.status === 'present');
+      const latestEvidence = presentEvidence();
       if (!latestRole || latestRole.roleId + ':' + fingerprint(latestEvidence) !== key) return;
       storage.set('match', result);
       syncedKey = key; failedKey = ''; syncError = '';
@@ -769,44 +1178,100 @@ NexPath.skillAnalysis = (() => {
   const group = (title, data) => `<div class="skillgroup"><h3>${title}</h3>${chips(data.matched, 'have')}${chips(data.missing, 'miss') || (!data.matched.length ? '<p class="sec-sub">No skills listed.</p>' : '')}</div>`;
 
   function view() {
-    const head = `<div><h1>Skill analysis</h1><p class="sub">Compare learner-provided evidence with a versioned role catalog.</p></div>`;
+    const head = `<div><h1>Skill analysis</h1><p class="sub">Compare skills from your resume — or add them manually — with a versioned role catalog.</p></div>`;
     const role = currentRoleRecord();
     if (!role) {
+      const resume = storage.get('resume');
+      const uploaded = hasUploadedResume();
+      const supplied = presentEvidence();
+      const fits = rankedFits(supplied).slice(0, 3);
       const resolution = NexPath.api.profileResolution;
       const message = resolution?.status === 'ambiguous'
         ? `“${esc(resolution.query)}” matches more than one role. Choose the role you mean.`
         : resolution?.status === 'unmatched' && resolution.query
           ? `“${esc(resolution.query)}” did not match a catalog role. Choose the closest role below.`
-          : 'Choose a role to explore. You can start without a resume.';
-      return head + `<section class="card panel"><h2>Choose a target role</h2><p class="sec-sub" role="status">${message}</p><select class="sel" id="sa-role" aria-label="Target role"><option value="">Choose a role</option>${roles().map(item => `<option value="${esc(item.roleId)}">${esc(item.title)}</option>`).join('')}</select><p class="ra-note">You can add a resume or learner-provided skills later. No resume is required to explore a role.</p></section>`;
+          : uploaded ? 'Choose a role to compare the skills detected in your resume.' : 'Choose a role to explore. You can start without a resume.';
+      const resumeLine = uploaded
+        ? `<p class="ra-note"><i data-lucide="file-check" class="i"></i>Resume on file: <b>${esc(resume.fileName)}</b> · ${supplied.length} detected skill${supplied.length === 1 ? '' : 's'} ready to compare.</p>${supplied.length ? `<div class="chips">${supplied.map(item => `<span class="chip">${esc(item.name)}</span>`).join('')}</div>` : ''}`
+        : supplied.length
+          ? `<p class="ra-note"><i data-lucide="user-round-pen" class="i"></i>${supplied.length} skill${supplied.length === 1 ? '' : 's'} ready to compare.</p><div class="chips">${supplied.map(item => `<span class="chip">${esc(item.name)}</span>`).join('')}</div>`
+          : '<p class="ra-note">You can add a resume or learner-provided skills later. No resume is required to explore a role.</p>';
+      const suggestions = fits.length
+        ? `<div class="skillgroup"><h3>Suggested from your resume</h3><div class="chips">${fits.map(fit => `<button class="chip skill-remove" type="button" data-sa-pick="${esc(fit.role.roleId)}" title="Compare with ${esc(fit.role.title)}"><span>${esc(fit.role.title)} · ${fit.pct}% (${fit.requiredMatched.length}/${(fit.role.requiredSkills || []).length} required)</span><i data-lucide="arrow-right" class="i"></i></button>`).join('')}</div></div>`
+        : '';
+      return head + `<section class="card panel"><h2>Choose a target role</h2><p class="sec-sub" role="status">${message}</p><select class="sel" id="sa-role" aria-label="Target role"><option value="">Choose a role</option>${roles().map(item => `<option value="${esc(item.roleId)}">${esc(item.title)}</option>`).join('')}</select>${resumeLine}${suggestions}</section>`;
     }
     const x = compute(role.title), resolution = NexPath.api.profileResolution;
     const hasManualSelection = !!roleByChoice(storage.get('skillRole'));
+    const resume = storage.get('resume');
+    const uploaded = hasUploadedResume();
+    const supplied = presentEvidence();
+    const learner = supplied.filter(item => item.source === 'learner');
+    const available = catalogSkills().filter(skill => !supplied.some(item => item.skillId === skill.skillId));
+    const currentFit = roleFit(role, supplied);
+    const bestFit = rankedFits(supplied).find(fit => fit.role.roleId !== role.roleId && fit.requiredMatched.length > currentFit.requiredMatched.length);
     const roleNote = !hasManualSelection && resolution?.query && resolution.status !== 'resolved'
       ? `<p class="sec-sub" role="status">${resolution.status === 'ambiguous' ? `“${esc(resolution.query)}” could mean several roles. Choose the role you mean from the catalog.` : `We couldn’t match “${esc(resolution.query)}” to a catalog role. Choose the closest role below.`}</p>`
-      : !hasManualSelection && resolution?.status === 'resolved' ? `<p class="sec-sub">Matched your target to ${esc(role.title)}.</p>` : '<p class="sec-sub">Choose a role from the catalog.</p>';
+      : !hasManualSelection && resolution?.status === 'resolved' ? `<p class="sec-sub">Matched your target to ${esc(role.title)}.</p>`
+        : hasManualSelection ? '<p class="sec-sub">Comparing against the role you selected.</p>' : '<p class="sec-sub">Choose a role from the catalog.</p>';
     const note = syncError ? `<p class="ra-err" role="alert">Couldn’t update this comparison: ${esc(syncError)} <button type="button" class="link" data-retry-match>Retry</button></p>` : x.pending ? '<p class="sec-sub" role="status">Updating comparison…</p>' : '';
-    const resumeNote = storage.get('resume') ? '' : `<p class="ra-note">No resume needed. Add skills manually or explore the role with an empty evidence list. “Not found” means not found in supplied evidence; it is not a claim about your ability. <button class="link" data-go="resume">Add skills or upload a resume</button></p>`;
+    const sourceNote = uploaded
+      ? `Comparing ${supplied.length} skill${supplied.length === 1 ? '' : 's'} detected in <b>${esc(resume.fileName)}</b>${learner.length ? ` plus ${learner.length} you added manually` : ''}.`
+      : learner.length
+        ? `Comparing ${learner.length} skill${learner.length === 1 ? '' : 's'} you added manually.`
+        : 'No resume uploaded yet. Add the skills you have below to start the comparison.';
+    const fitNote = bestFit
+      ? `<div class="ra-note" style="margin-top:12px"><i data-lucide="sparkles" class="i"></i>Your skills fit <b>${esc(bestFit.role.title)}</b> better: ${bestFit.requiredMatched.length} of ${(bestFit.role.requiredSkills || []).length} required skills${bestFit.preferredMatched.length ? ` plus ${bestFit.preferredMatched.length} preferred` : ''}. <button class="link" type="button" data-sa-pick="${esc(bestFit.role.roleId)}">Compare with ${esc(bestFit.role.title)}</button></div>`
+      : '';
+    const skillOptions = available.map(item => `<option value="${esc(item.skillId)}">${esc(item.name)} · ${esc(item.category)}</option>`).join('');
+    const learnerChips = learner.length
+      ? `<div class="skillgroup"><h3>Skills you added</h3><div class="chips">${learner.map(item => `<button class="chip skill-remove" type="button" data-sa-remove="${esc(item.skillId)}" aria-label="Remove ${esc(item.name)} from supplied evidence" title="Remove ${esc(item.name)}"><span>${esc(item.name)}</span><i data-lucide="x" class="i"></i></button>`).join('')}</div></div>`
+      : '';
+    const addPanel = `<section class="card panel"><div class="panel-head"><div><h2>${uploaded ? 'Add a skill your resume missed' : 'Add the skills you have'}</h2><p class="sec-sub">Pick skills from the catalog. The comparison updates as soon as you add them.</p></div><button class="btn" type="button" data-go="resume"><i data-lucide="file-up" class="i"></i>${uploaded ? 'Upload a new resume' : 'Upload a resume instead'}</button></div>
+      ${learnerChips}
+      ${available.length ? `<div class="form" style="margin-top:${learner.length ? '14px' : '0'}"><div class="field wide"><label for="sa-add-skill">Catalog skill</label><select class="sel" id="sa-add-skill" style="width:100%"><option value="">Choose a skill</option>${skillOptions}</select></div></div><button class="btn btn-primary" type="button" data-sa-add style="margin-top:14px"><i data-lucide="plus" class="i"></i>Add skill</button>` : '<p class="sec-sub">All catalog skills are already in your supplied evidence.</p>'}
+    </section>`;
     const next = x.core.miss.slice(0, 3);
+    const footerNote = `“Not found” means not found in your supplied evidence; it is not a claim about your ability.${uploaded ? '' : ' Add skills above or <button class="link" data-go="resume">upload a resume</button>.'}`;
     return head + `<section class="card panel"><div class="panel-head"><div><h2>Compare against</h2>${roleNote}</div>
       <select class="sel" id="sa-role" aria-label="Target role">${roles().map(item => `<option value="${esc(item.roleId)}"${item.roleId === role.roleId ? ' selected' : ''}>${esc(item.title)}</option>`).join('')}</select></div>
       <div class="pct"><strong>${x.pct}%</strong><div class="bar" role="progressbar" aria-label="Required skill evidence coverage" aria-valuenow="${x.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${x.pct}%"></i></div></div>
-      <p class="sec-sub">Required skills found in your supplied evidence: ${x.core.have.length} of ${x.requiredTotal}. This is checklist coverage, not hiring probability.</p>${note}</section>
+      <p class="sec-sub">Required skills found in your supplied evidence: ${x.core.have.length} of ${x.requiredTotal}. This is checklist coverage, not hiring probability.</p><p class="ra-note" style="margin-top:10px"><i data-lucide="${uploaded ? 'file-check' : 'user-round-pen'}" class="i"></i>${sourceNote}</p>${note}${fitNote}</section>
+      ${addPanel}
       <div class="grid2 ra-grid"><section class="card panel"><h2 style="margin-bottom:14px">Required skills</h2>${group('Found in evidence / not found', x.core)}</section>
       <section class="card panel"><h2 style="margin-bottom:14px">Preferred skills</h2>${group('Found in evidence / not found', x.nice)}</section></div>
       <section class="card panel"><h2>What to learn next</h2>${next.length ? `<ol class="next">${next.map(skill => `<li><b>${esc(skill)}</b><span>Required for ${esc(role.title)}; not found in supplied evidence.</span></li>`).join('')}</ol>` : '<p class="sec-sub" style="margin-top:6px">No required skill gaps were found in the current evidence.</p>'}
       ${x.extra.length ? `<h3 class="sa-h">Other catalog skills in your evidence</h3><div class="chips">${x.extra.map(skill => `<span class="chip">${esc(skill)}</span>`).join('')}</div>` : ''}</section>
-      <p class="ra-note"><i data-lucide="info" class="i"></i>Catalog ${esc(role.catalogVersion)} · ${esc(role.source)}. Unknown skill IDs never affect the score. Prerequisites are included in the catalog for roadmap planning.</p>${resumeNote}`;
+      <p class="ra-note"><i data-lucide="info" class="i"></i>${footerNote} Catalog ${esc(role.catalogVersion)} · ${esc(role.source)}. Unknown skill IDs never affect the score. Prerequisites are included in the catalog for roadmap planning.</p>`;
   }
 
   function bind() {
-    const select = $('#sa-role'); if (!select) return;
-    select.onchange = () => {
-      const role = roleByChoice(select.value); if (!role) return;
-      storage.set('skillRole', role.title); storage.set('match', null); syncedKey = ''; failedKey = '';
+    const chooseRole = role => {
+      if (!role) return;
+      storage.set('skillRole', role.title); storage.set('match', null);
+      syncedKey = ''; failedKey = ''; syncError = '';
       NexPath.logActivity('analysis', `Compared skills with ${role.title}`);
     };
+    const select = $('#sa-role');
+    if (select) select.onchange = () => chooseRole(roleByChoice(select.value));
+    document.querySelectorAll('[data-sa-pick]').forEach(button => button.onclick = () => chooseRole(roleByChoice(button.dataset.saPick)));
     document.querySelectorAll('[data-retry-match]').forEach(button => button.onclick = () => { syncedKey = ''; failedKey = ''; syncError = ''; void sync(); });
+    const add = $('[data-sa-add]');
+    if (add) add.onclick = () => {
+      const picker = $('#sa-add-skill');
+      const skill = catalogSkills().find(item => item.skillId === picker?.value);
+      if (!skill) return NexPath.toast('Choose a skill from the catalog first.', 'error');
+      const result = NexPath.resume.addSkill(skill, false);
+      if (!result.changed) return NexPath.toast(result.message, 'info');
+      syncedKey = ''; failedKey = ''; syncError = '';
+      NexPath.toast(result.message, 'success');
+    };
+    document.querySelectorAll('[data-sa-remove]').forEach(button => button.onclick = () => {
+      const result = NexPath.resume.removeSkill(button.dataset.saRemove, false);
+      if (!result.changed) return;
+      syncedKey = ''; failedKey = ''; syncError = '';
+      NexPath.toast(result.message, 'success');
+    });
   }
   return { view, bind, sync, compute, currentRole, currentRoleRecord, names, roles };
 })();
@@ -814,44 +1279,133 @@ NexPath.skillAnalysis = (() => {
 </script>
 <script>NexPath.roadmap = (() => {
   const { storage, esc, api } = NexPath;
+  const $ = s => document.querySelector(s);
   let plan = null, error = '', busy = false;
-  const head = `<div><h1>Career roadmap</h1><p class="sub">A step-by-step plan based on your skill evidence and learning schedule.</p></div>`;
-  function view() {
-    if (busy) return head + `<section class="card panel"><p>Loading your saved roadmap…</p></section>`;
-    if (error) return head + `<section class="card panel"><p>${esc(error)}</p><button class="btn btn-primary" data-rm-retry>Retry</button></section>`;
-    if (!plan) return head + `<section class="card panel"><p>Preparing a roadmap for your selected role…</p></section>`;
-    const steps = plan.steps || [], completed = steps.filter(s => s.completed).length;
-    return head + `<section class="card panel"><div class="panel-head"><div><h2>Roadmap for ${esc(plan.roleTitle)}</h2><p class="sec-sub">Version ${plan.version} · ${esc(plan.status)} · ${plan.weeklyHours} learning hours/week</p></div><button class="btn" data-act="edit-profile">Edit learning timeline</button></div>
-      <p class="sec-sub">${esc(plan.fitMessage)}</p><p class="sec-sub">Estimated ${plan.estimatedWeeks} weeks · ${plan.totalEffortMinMinutes}–${plan.totalEffortMaxMinutes} minutes · ${completed} of ${steps.length} steps completed</p>
-      ${plan.status === 'draft' ? `<div class="panel-head"><button class="btn" data-rm-regenerate>Regenerate plan</button><button class="btn btn-primary" data-rm-accept>Accept roadmap</button></div>` : `<p class="ra-note">Accepted plan · Generate a new version after updating your timeline or skill evidence.</p>`}</section>
-      <section class="card panel rm-stage"><h2>${plan.status === 'draft' ? 'Review and edit your plan' : 'Your learning steps'}</h2><ul class="rm-steps">${steps.map(s => `<li class="${s.completed ? 'on' : ''}"><button class="tick" role="checkbox" aria-checked="${s.completed}" aria-label="${s.completed ? 'Mark' : 'Complete'} ${esc(s.title)}" data-rm-step="${esc(s.stepId)}" ${plan.status !== 'accepted' ? 'disabled' : ''}><i data-lucide="check" class="i"></i></button><div><b>${esc(s.title)}</b><p>${esc(s.objective)}</p><p class="sec-sub">${s.effortMinMinutes}–${s.effortMaxMinutes} min · ${esc(s.priority)} · ${esc(s.completionCriteria)}</p><p class="sec-sub">Curated resources: ${(s.resources || []).map(r => esc(r.title)).join(', ')}</p>${plan.status === 'draft' ? `<button class="link" data-rm-edit="${esc(s.stepId)}">Edit time estimate</button>` : ''}</div></li>`).join('')}</ul></section>
-      <p class="ra-note"><i data-lucide="info" class="i"></i>Generated with deterministic rules from the role catalog. Resource references use the curated catalog; no external URLs are invented. AI draft generation will be added in the model integration phase.</p>`;
+  const head = `<div><h1>Career roadmap</h1><p class="sub">A step-by-step plan built from your skill evidence, chosen role, and chosen timeline.</p></div>`;
+  const PRESETS = [[4, '1 month'], [8, '2 months'], [12, '3 months'], [24, '6 months'], [36, '9 months'], [52, '1 year']];
+  const catalogRoles = () => NexPath.api.catalog.roles || [];
+  const prefs = () => storage.get('roadmapPrefs') || {};
+  const selectedRole = () => {
+    const saved = prefs();
+    if (saved.roleId) return catalogRoles().find(role => role.roleId === saved.roleId) || null;
+    return NexPath.skillAnalysis.currentRoleRecord?.() || null;
+  };
+  const selectedHours = () => {
+    const saved = prefs();
+    const value = saved.weeklyHours ?? NexPath.profile.get().weeklyHours ?? 5;
+    return Number(value) || 5;
+  };
+  const selectedWeeks = () => {
+    const saved = prefs();
+    if (Object.prototype.hasOwnProperty.call(saved, 'targetWeeks')) return saved.targetWeeks ?? null;
+    if (Object.prototype.hasOwnProperty.call(saved, 'targetDate')) return null;
+    return NexPath.profile.get().targetWeeks ? Number(NexPath.profile.get().targetWeeks) : null;
+  };
+  const selectedDate = () => {
+    const saved = prefs();
+    if (Object.prototype.hasOwnProperty.call(saved, 'targetDate')) return saved.targetDate ?? null;
+    if (Object.prototype.hasOwnProperty.call(saved, 'targetWeeks')) return null;
+    return NexPath.profile.get().targetDate || null;
+  };
+  const timelineLabel = plan => plan.targetWeeks ? `${plan.targetWeeks}-week target` : plan.targetDate ? `Target date ${plan.targetDate}` : 'No fixed deadline';
+
+  function controls(role) {
+    const weeks = selectedWeeks(), targetDate = selectedDate();
+    const roleOptions = catalogRoles().map(item => `<option value="${esc(item.roleId)}"${role && item.roleId === role.roleId ? ' selected' : ''}>${esc(item.title)}</option>`).join('');
+    return `<section class="card panel"><div class="panel-head"><div><h2>Role and timeline</h2><p class="sec-sub">Pick any catalog role and schedule. Each role keeps its own roadmap versions, so you can plan for several roles.</p></div></div>
+      <div class="form">
+        <div class="field"><label for="rm-role">Target role</label><select class="sel" id="rm-role" aria-label="Roadmap target role"><option value="">Choose a role</option>${roleOptions}</select></div>
+        <div class="field"><label for="rm-hours">Learning hours per week</label><input id="rm-hours" type="number" min="0.5" max="80" step="0.5" value="${esc(selectedHours())}"></div>
+        <div class="field"><label for="rm-weeks">Target timeline (weeks)</label><input id="rm-weeks" type="number" min="1" max="260" step="1" placeholder="${targetDate ? `Target date ${esc(targetDate)}` : 'No deadline'}" value="${weeks ?? ''}"></div>
+        <div class="field wide"><label>Quick timelines</label><div class="chips">${PRESETS.map(([value, label]) => `<button class="chip skill-remove${weeks === value ? ' have' : ''}" type="button" data-rm-preset="${value}"><span>${label} · ${value} wks</span></button>`).join('')}<button class="chip skill-remove${weeks === null && !targetDate ? ' have' : ''}" type="button" data-rm-open><span>No deadline</span></button></div></div>
+      </div>
+      ${targetDate && weeks === null ? `<p class="ra-note">Using your profile target date <b>${esc(targetDate)}</b>. Enter weeks or choose No deadline to override it.</p>` : ''}
+      ${role ? `<button class="btn btn-primary" type="button" data-rm-apply><i data-lucide="route" class="i"></i>Update roadmap</button>` : '<p class="ra-note">Choose a role to build a roadmap.</p>'}
+    </section>`;
   }
+
+  function view() {
+    const role = selectedRole();
+    const setup = controls(role);
+    if (!role) return head + setup + `<section class="card panel"><p>Choose a target role above to build a roadmap with a timeline that fits you.</p></section>`;
+    if (busy && !plan) return head + setup + `<section class="card panel"><p role="status">Preparing a roadmap for ${esc(role.title)}…</p></section>`;
+    if (error) return head + setup + `<section class="card panel"><p role="alert">${esc(error)}</p><button class="btn btn-primary" data-rm-retry>Retry</button></section>`;
+    if (!plan) return head + setup + `<section class="card panel"><p role="status">Preparing a roadmap for ${esc(role.title)}…</p></section>`;
+    const steps = plan.steps || [], completed = steps.filter(s => s.completed).length;
+    return head + setup + `<section class="card panel"><div class="panel-head"><div><h2>Roadmap for ${esc(plan.roleTitle)}</h2><p class="sec-sub">Version ${plan.version} · ${esc(plan.status)} · ${plan.weeklyHours} learning hours/week · ${timelineLabel(plan)}</p></div>${busy ? '<p class="sec-sub" role="status">Updating roadmap…</p>' : ''}</div>
+      <p class="sec-sub">${esc(plan.fitMessage)}</p><p class="sec-sub">Estimated ${plan.estimatedWeeks} weeks · ${plan.totalEffortMinMinutes}–${plan.totalEffortMaxMinutes} minutes · ${completed} of ${steps.length} steps completed</p>
+      ${plan.status === 'draft' ? `<div class="panel-head"><button class="btn" data-rm-regenerate>Regenerate plan</button><button class="btn btn-primary" data-rm-accept>Accept roadmap</button></div>` : `<p class="ra-note">Accepted plan · Generate a new version after updating your role, timeline, or skill evidence.</p>`}</section>
+      <section class="card panel rm-stage"><h2>${plan.status === 'draft' ? 'Review and edit your plan' : 'Your learning steps'}</h2><ul class="rm-steps">${steps.map(s => `<li class="${s.completed ? 'on' : ''}"><button class="tick" role="checkbox" aria-checked="${s.completed}" aria-label="${s.completed ? 'Mark' : 'Complete'} ${esc(s.title)}" data-rm-step="${esc(s.stepId)}" ${plan.status !== 'accepted' ? 'disabled' : ''}><i data-lucide="check" class="i"></i></button><div><b>${esc(s.title)}</b><p>${esc(s.objective)}</p><p class="sec-sub">${s.effortMinMinutes}–${s.effortMaxMinutes} min · ${esc(s.priority)} · ${esc(s.completionCriteria)}</p><p class="sec-sub">Curated resources: ${(s.resources || []).map(r => esc(r.title)).join(', ')}</p>${plan.status === 'draft' ? `<button class="link" data-rm-edit="${esc(s.stepId)}">Edit time estimate</button>` : ''}</div></li>`).join('')}</ul></section>
+      <p class="ra-note"><i data-lucide="info" class="i"></i>Generated with deterministic rules from the role catalog. Resource references use the curated catalog; no external URLs are invented. Change the role or timeline above to compare another scenario.</p>`;
+  }
+
   async function sync(force = false) {
     if (busy) return;
+    const role = selectedRole();
+    if (!role) { plan = null; error = ''; NexPath.emit('change'); return; }
+    if (plan && plan.roleId !== role.roleId) plan = null;
     busy = true; error = ''; NexPath.emit('change');
     try {
-      const role = NexPath.skillAnalysis.currentRoleRecord?.()?.roleId || NexPath.api.catalog.roles[0]?.roleId;
-      if (!role) throw new Error('Choose a supported role before generating a roadmap.');
-      let latest = await api.currentRoadmap(role);
-      const p = NexPath.profile.get();
-      const scheduleChanged = latest && (latest.weeklyHours !== Number(p.weeklyHours || 5) || latest.targetDate !== (p.targetDate || null) || latest.targetWeeks !== (p.targetWeeks || null));
-      if (!latest || force || scheduleChanged) latest = await api.generateRoadmap(role);
+      let latest = await api.currentRoadmap(role.roleId);
+      const hours = selectedHours(), weeks = selectedWeeks(), targetDate = selectedDate();
+      const scheduleChanged = latest && (latest.weeklyHours !== hours || (latest.targetWeeks ?? null) !== weeks || (latest.targetDate ?? null) !== targetDate);
+      if (!latest || force || scheduleChanged) latest = await api.generateRoadmap(role.roleId);
+      if (selectedRole()?.roleId !== role.roleId) return;
       plan = latest;
     } catch (e) { error = e.message; }
     finally { busy = false; NexPath.emit('change'); }
   }
+
   function isStale() {
-    const role = NexPath.skillAnalysis.currentRoleRecord()?.roleId;
-    const p = NexPath.profile.get();
-    return plan && (plan.roleId !== role || plan.weeklyHours !== Number(p.weeklyHours || 5) || plan.targetDate !== (p.targetDate || null) || plan.targetWeeks !== (p.targetWeeks || null));
+    const role = selectedRole();
+    if (!plan || !role) return false;
+    return plan.roleId !== role.roleId || plan.weeklyHours !== selectedHours()
+      || (plan.targetWeeks ?? null) !== selectedWeeks() || (plan.targetDate ?? null) !== selectedDate();
   }
+
+  function applyPrefs(roleId, hoursRaw, weeksRaw, notify, preserveTargetDate = false) {
+    const role = catalogRoles().find(item => item.roleId === roleId);
+    if (!role) return NexPath.toast('Choose a role from the catalog first.', 'error');
+    const hours = Number(hoursRaw);
+    if (!Number.isFinite(hours) || hours < 0.5 || hours > 80) return NexPath.toast('Enter 0.5 to 80 learning hours per week.', 'error');
+    let weeks = null, targetDate = null;
+    if (String(weeksRaw ?? '').trim() !== '') {
+      weeks = Number(weeksRaw);
+      if (!Number.isInteger(weeks) || weeks < 1 || weeks > 260) return NexPath.toast('Enter a timeline from 1 to 260 weeks.', 'error');
+    } else if (preserveTargetDate) {
+      targetDate = selectedDate();
+    }
+    const value = targetDate
+      ? { roleId: role.roleId, weeklyHours: hours, targetDate }
+      : { roleId: role.roleId, weeklyHours: hours, targetWeeks: weeks };
+    storage.set('roadmapPrefs', value);
+    if (notify) {
+      const horizon = weeks ? `${weeks}-week` : targetDate ? `target-date (${targetDate})` : 'flexible-timeline';
+      NexPath.toast(`Building a ${horizon} roadmap for ${role.title}.`, 'success');
+    }
+    void sync();
+  }
+
   function bind() {
+    const roleSelect = $('#rm-role'), hoursInput = $('#rm-hours'), weeksInput = $('#rm-weeks');
+    const currentPrefs = () => [roleSelect?.value, hoursInput?.value, weeksInput?.value];
+    if (roleSelect) roleSelect.onchange = () => { if (roleSelect.value) applyPrefs(...currentPrefs(), false, true); };
+    if (hoursInput) hoursInput.onchange = () => applyPrefs(...currentPrefs(), false, true);
+    if (weeksInput) weeksInput.onchange = () => applyPrefs(...currentPrefs(), false, false);
+    document.querySelectorAll('[data-rm-preset]').forEach(chip => chip.onclick = () => {
+      if (weeksInput) weeksInput.value = chip.dataset.rmPreset;
+      applyPrefs(...currentPrefs(), false, false);
+    });
+    document.querySelectorAll('[data-rm-open]').forEach(chip => chip.onclick = () => {
+      if (weeksInput) weeksInput.value = '';
+      applyPrefs(...currentPrefs(), false, false);
+    });
+    document.querySelectorAll('[data-rm-apply]').forEach(button => button.onclick = () => applyPrefs(...currentPrefs(), true, true));
     document.querySelectorAll('[data-rm-retry],[data-rm-regenerate]').forEach(b => b.onclick = () => void sync(true));
     const accept = document.querySelector('[data-rm-accept]'); if (accept) accept.onclick = async () => { try { plan = await api.acceptRoadmap(plan.planId); NexPath.emit('change'); } catch (e) { NexPath.toast(e.message, 'error'); } };
     document.querySelectorAll('[data-rm-step]').forEach(b => b.onclick = async () => { try { plan = await api.completeRoadmapStep(plan.planId, b.dataset.rmStep, b.getAttribute('aria-checked') !== 'true'); const done = storage.get('roadmapDone', {}); const key = `${plan.roleId}|${b.dataset.rmStep}`; plan.steps.find(x => x.stepId === b.dataset.rmStep).completed ? done[key] = true : delete done[key]; storage.set('roadmapDone', done); NexPath.emit('change'); } catch (e) { NexPath.toast(e.message, 'error'); } });
     document.querySelectorAll('[data-rm-edit]').forEach(b => b.onclick = async () => { const step = plan.steps.find(x => x.stepId === b.dataset.rmEdit); const min = prompt('Estimated minimum minutes:', step.effortMinMinutes); if (min === null) return; const max = prompt('Estimated maximum minutes:', step.effortMaxMinutes); if (max === null) return; try { plan = await api.editRoadmapStep(plan.planId, step.stepId, { effortMinMinutes: Number(min), effortMaxMinutes: Number(max) }); NexPath.emit('change'); } catch (e) { NexPath.toast(e.message, 'error'); } });
-    if (!busy && ((!plan && !error) || isStale())) void sync();
+    if (!busy && selectedRole() && ((!plan && !error) || isStale())) void sync();
   }
   return { view, bind, sync, setPlan(value) { if (plan?.planId === value.planId) plan = value; }, get plan() { return plan; } };
 })();
@@ -902,8 +1456,8 @@ NexPath.ai = (() => {
     const message = status?.message || statusError || 'Check the local model connection to see whether the mentor is ready.';
     return `<section class="card panel"><div class="panel-head"><div><h2>Local AI model</h2><p class="sec-sub">Career Mentor uses the server-managed Ollama provider.</p></div><span class="chip">${esc(label)}</span></div>
       <p>${esc(message)}</p><p class="sec-sub">Configured model: ${esc(status?.modelId || 'Qwen3 4B (qwen3:4b)')}</p><button class="btn" data-mstatus>Refresh model status</button></section>
-      <p class="ra-note"><i data-lucide="lock" class="i"></i>The browser sends messages to NexPath only. It never receives the Ollama endpoint or provider credentials. Mentor context is selected per message.</p>
-      <section class="card panel"><h2>Conversation retention</h2><p class="sec-sub">The server keeps the latest 20 mentor messages (10 exchanges) in this anonymous session. Clear the conversation or delete all saved data at any time. Your data export includes this history.</p></section>`;
+      <p class="ra-note"><i data-lucide="lock" class="i"></i>The browser sends messages to NexPath only. It never receives the Ollama endpoint or provider credentials. The mentor automatically uses your saved learner context for each message.</p>
+      <section class="card panel"><h2>Conversation retention</h2><p class="sec-sub">The server keeps the latest 20 mentor messages (10 exchanges) in your saved session. Clear the conversation or delete all saved data at any time. Your data export includes this history.</p></section>`;
   }
   async function checkStatusWithFeedback() {
     try {
@@ -925,22 +1479,34 @@ NexPath.ai = (() => {
 NexPath.mentor = (() => {
   const { storage } = NexPath, ai = NexPath.ai, $ = s => document.querySelector(s);
   const SUGGEST = ['What should I focus on first?', 'How can I improve my resume?', 'Explain my skill gaps', 'What projects should I build?'];
-  const CONTEXT = [
-    ['role', 'Target role', 'Share a canonical role title only.'],
-    ['skills', 'Skill summary', 'Share skill names and status, without resume text or evidence excerpts.'],
-    ['roadmap', 'Roadmap', 'Share the current plan summary and next incomplete steps.'],
-  ];
-  let busy = false, err = '', pendingText = '', pendingContext = [], selectedContext = new Set();
+  const CONTEXT_KEYS = ['role', 'skills', 'resume', 'roadmap'];
+  let busy = false, err = '', pendingText = '', pendingContext = CONTEXT_KEYS, streamingText = '';
   const load = () => storage.get('mentorChat', []);
-  async function run(text = pendingText, contextKeys = [...selectedContext]) {
+  async function run(text = pendingText, contextKeys = CONTEXT_KEYS) {
     if (busy || !text) return;
-    pendingText = text; pendingContext = contextKeys; busy = true; err = ''; NexPath.emit('change');
+    pendingText = text; pendingContext = contextKeys; busy = true; err = ''; streamingText = '';
+    NexPath.emit('change');
     try {
-      const response = await NexPath.api.sendMentorMessage(text, pendingContext);
+      const response = await NexPath.api.sendMentorMessage(text, pendingContext, partial => {
+        streamingText = partial;
+        const log = $('#m-log');
+        if (!log) return;
+        let bubble = $('#m-stream');
+        if (!bubble) {
+          const typing = log.querySelector('.typing');
+          if (typing) typing.remove();
+          bubble = document.createElement('div');
+          bubble.id = 'm-stream';
+          bubble.className = 'msg ai';
+          log.appendChild(bubble);
+        }
+        bubble.innerHTML = ai.md(streamingText);
+        log.scrollTop = log.scrollHeight;
+      });
       storage.replace('mentorChat', response.conversation);
-      pendingText = '';
+      pendingText = ''; streamingText = '';
       NexPath.logActivity('analysis', 'Used the AI Career Mentor');
-    } catch (error) { err = error.message; }
+    } catch (error) { err = error.message; streamingText = ''; }
     busy = false; NexPath.emit('change');
   }
 
@@ -951,26 +1517,23 @@ NexPath.mentor = (() => {
     const statusLabel = ai.statusLoading ? 'Checking' : ai.status?.status === 'model_missing' ? 'Model downloading or not installed' : ai.status?.status || 'Not checked';
     const statusCard = !ready ? `<section class="card panel" role="status" aria-live="polite"><div class="panel-head"><h2>Local model: ${NexPath.esc(statusLabel)}</h2></div><p>${NexPath.esc(statusMessage)}</p><button class="btn" data-mstatus>${ai.statusLoading ? 'Checking…' : ai.status ? 'Refresh model status' : 'Check model status'}</button></section>` : '';
     const chat = load(), display = pendingText ? [...chat, { role: 'user', content: pendingText }] : chat;
-    const intro = `<div class="msg ai">Hi! I’m NexPath’s AI-assisted career mentor. Select what you want to share for this message, or ask a general career-learning question.</div>${ready ? `<div class="sugg">${SUGGEST.map(s => `<button data-sg="${NexPath.esc(s)}">${NexPath.esc(s)}</button>`).join('')}</div>` : ''}`;
-    const contextControls = CONTEXT.map(([key, title, detail]) => `<label class="check" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-m-context="${key}" ${selectedContext.has(key) ? 'checked' : ''}><span><b>${title}</b><small class="sec-sub" style="display:block">${detail}</small></span></label>`).join('');
-    return head + statusCard + `<section class="card panel"><h2>Choose context for your message</h2><p class="sec-sub">Only checked learner data is attached; the latest conversation text is also sent for continuity. The app does not attach your name, college, raw resume text, or evidence excerpts.</p><div class="checks two">${contextControls}</div></section>
-      <section class="card chat"><div class="chat-log" id="m-log" aria-live="polite">${display.length ? display.map(ai.bubble).join('') : intro}${pendingText && busy ? ai.typing : ''}${err ? ai.errBox(err, 'data-mt="retry"') : ''}</div>${ai.composer('m-in', 'Ask about your career…', busy || !ready)}</section>
+    const intro = `<div class="msg ai">Hi! I’m NexPath’s AI-assisted career mentor. I automatically use your saved target role, skills, resume analysis and roadmap for personalized guidance—or just ask a general career-learning question.</div>${ready ? `<div class="sugg">${SUGGEST.map(s => `<button data-sg="${NexPath.esc(s)}">${NexPath.esc(s)}</button>`).join('')}</div>` : ''}`;
+    const pendingReply = pendingText && busy ? (streamingText ? `<div class="msg ai" id="m-stream">${ai.md(streamingText)}</div>` : ai.typing) : '';
+    return head + statusCard + `<section class="card chat"><div class="chat-log" id="m-log" aria-live="polite">${display.length ? display.map(ai.bubble).join('') : intro}${pendingReply}${err ? ai.errBox(err, 'data-mt="retry"') : ''}</div>${ai.composer('m-in', 'Ask about your career…', busy || !ready)}</section>
       ${chat.length || pendingText ? '<div><button class="btn" data-mt="clear" ' + (busy ? 'disabled' : '') + '><i data-lucide="eraser" class="i"></i>Clear conversation</button></div>' : ''}
+      <p class="ra-note"><i data-lucide="sparkles" class="i"></i>Your target role, skill summary, Resume analysis, and roadmap are shared automatically with each message. The original file and full resume text are never sent.</p>
       <p class="ra-note"><i data-lucide="info" class="i"></i>History is stored in your NexPath session and limited to the latest 20 messages. Export it from Help &amp; Support, clear it here, or delete all saved data.</p>`;
   }
   function bind() {
     document.querySelectorAll('[data-mstatus]').forEach(button => button.onclick = () => { void ai.checkStatusWithFeedback(); });
     if (!ai.status && !ai.statusLoading) void ai.refreshStatus().catch(() => {});
-    document.querySelectorAll('[data-m-context]').forEach(input => input.onchange = () => {
-      if (input.checked) selectedContext.add(input.dataset.mContext); else selectedContext.delete(input.dataset.mContext);
-    });
     if (!$('#m-log')) return;
     ai.wire('m-in', text => void run(text)); ai.scroll();
     document.querySelectorAll('[data-sg]').forEach(button => button.onclick = () => void run(button.dataset.sg));
     document.querySelectorAll('[data-mt]').forEach(button => button.onclick = async () => {
       if (button.dataset.mt === 'retry') return void run(pendingText, pendingContext);
       if (!confirm('Clear the saved mentor conversation from this session?')) return;
-      try { await NexPath.api.clearMentorConversation(); err = ''; pendingText = ''; NexPath.emit('change'); }
+      try { await NexPath.api.clearMentorConversation(); err = ''; pendingText = ''; streamingText = ''; NexPath.emit('change'); }
       catch (error) { NexPath.toast(error.message, 'error'); }
     });
   }
@@ -985,9 +1548,14 @@ NexPath.interview = (() => {
   const MODES = [['technical', 'Technical'], ['behavioral', 'Behavioral'], ['mixed', 'Mixed']];
   const LEVELS = [['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']];
   let interview = null, history = [], status = null, statusError = '', busy = false, checking = false;
-  let error = '', answerDraft = '', turnId = '', recorder = null, stream = null, recording = false, speakReplies = true;
+  let error = '', answerDraft = '', submittedAnswer = '', turnId = '', recorder = null, mediaStream = null, recording = false, transcribing = false;
+  let speakReplies = true, liveQuestion = null, busyNote = '', statusRequested = false;
+  const audioCache = new Map();
+  let currentAudio = null, playToken = 0;
   const newId = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const feedbackText = f => [...(f.strengths || []), ...(f.improvements || []), ...(f.practiceSteps || [])].join('. ');
+  const levelLabel = l => String(l || '').replace('_', ' ');
+
   async function loadHistory() {
     history = await NexPath.api.listInterviews();
     if (!interview || !history.some(x => x.interviewId === interview.interviewId)) interview = history.find(x => x.status === 'active') || history[0] || null;
@@ -995,84 +1563,190 @@ NexPath.interview = (() => {
   }
   async function refresh() {
     checking = true; statusError = ''; NexPath.emit('change');
-    try { status = await NexPath.api.interviewStatus(); await loadHistory(); }
-    catch (e) { statusError = e.message; }
+    try {
+      status = await NexPath.api.interviewStatus();
+      try { await loadHistory(); } catch (e) { error = e.message; }
+    } catch (e) { statusError = e.message; }
     finally { checking = false; NexPath.emit('change'); }
   }
-  const statusCard = () => `<section class="card panel" role="status" aria-live="polite"><div class="panel-head"><div><h2>Local interview and voice models</h2><p class="sec-sub">Audio and answers stay in the local Docker services.</p></div><span class="chip">${checking ? 'Checking' : status?.available ? 'Ready' : status?.status || 'Not checked'}</span></div><p>${esc(checking ? 'Checking local models…' : status?.message || statusError || 'Check local model availability.')}</p><p class="sec-sub">Text: ${esc(status?.modelId || 'Ollama')} · STT: ${esc(status?.sttModel || 'Whisper tiny.en (75 MiB)')} · TTS: ${esc(status?.ttsModel || 'Piper Amy low (~63 MB)')}</p><button class="btn" data-iv="status">Refresh model status</button></section>`;
-  const feedbackView = (turn, index) => {
-    const f = turn.content || {};
-    return `<div class="msg ai"><b>Feedback · answer ${turn.number}</b>${(f.strengths || []).map(x => `<p><b>What worked:</b> ${esc(x)}</p>`).join('')}${(f.improvements || []).map(x => `<p><b>Try next:</b> ${esc(x)}</p>`).join('')}${(f.evidence || []).map(x => `<p class="sec-sub">${esc(x)}</p>`).join('')}<div class="checks two">${(f.dimensions || []).map(d => `<div><b>${esc(d.name)} · ${esc(d.level.replace('_', ' '))}</b><small class="sec-sub" style="display:block">${esc(d.explanation)}</small></div>`).join('')}</div>${(f.practiceSteps || []).map((x, i) => `<p><b>Practice ${i + 1}:</b> ${esc(x)}</p>`).join('')}</div><button class="btn" data-iv-speak="${index}"><i data-lucide="volume-2" class="i"></i>Read feedback</button>`;
-  };
-  const turnView = (turn, i) => turn.kind === 'feedback' ? feedbackView(turn, i)
-    : `<div class="msg ${turn.kind === 'answer' ? 'user' : 'ai'}">${turn.kind === 'question' ? `<b>Question ${turn.number}</b><br>` : ''}${NexPath.ai.md(String(turn.content || ''))}</div>${turn.kind === 'question' ? `<button class="btn" data-iv-speak="${i}"><i data-lucide="volume-2" class="i"></i>Read question</button>` : ''}`;
-  function view() {
-    const head = `<div><h1>Mock interviewer</h1><p class="sub">Practice by voice or text with your local AI interviewer.</p></div>`;
-    const list = history.length ? `<section class="card panel"><h2>Recent interviews</h2>${history.map(x => `<button class="btn" style="margin:4px" data-iv-resume="${x.interviewId}">${esc(x.role)} · ${esc(x.mode)} · ${x.turnCount}/${x.questionCount} · ${x.status === 'active' ? 'Resume' : 'Complete'}</button>`).join('')}</section>` : '';
-    const panel = statusCard();
-    if (!status?.available) return head + panel + list + `<section class="card panel"><p>Start the Docker AI profile and refresh status when the local models finish downloading. Text answers remain available after the interviewer model is ready.</p></section>`;
-    if (!interview) {
-      const roles = NexPath.skillAnalysis.names, cur = NexPath.skillAnalysis.currentRole();
-      return head + panel + `<section class="card panel"><h2>Set up an interview</h2><p class="sec-sub">Choose a role, style, difficulty, and question count. Your session can be resumed later.</p><div class="form" style="margin-top:18px"><div class="field wide"><label for="iv-role">Role</label><select class="sel" id="iv-role">${roles.map(r => `<option${r === cur ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></div><div class="field"><label for="iv-mode">Interview type</label><select class="sel" id="iv-mode">${MODES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div><div class="field"><label for="iv-level">Difficulty</label><select class="sel" id="iv-level">${LEVELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div><div class="field"><label for="iv-count">Questions</label><select class="sel" id="iv-count"><option>3</option><option selected>5</option><option>7</option></select></div></div><div class="modal-foot" style="justify-content:flex-start"><button class="btn btn-primary" id="iv-start" ${busy ? 'disabled' : ''}><i data-lucide="mic" class="i"></i>${busy ? 'Starting…' : 'Start interview'}</button></div>${error ? `<p class="msg err">${esc(error)}</p>` : ''}</section>` + list;
+
+  function stopAudio() { if (currentAudio) { try { currentAudio.pause(); } catch {} currentAudio = null; } }
+  function stopAllAudio() { playToken++; stopAudio(); }
+  function cachedAudio(text) {
+    const key = String(text || '').trim().slice(0, 2000);
+    if (!key) return Promise.reject(new Error('Nothing to read aloud.'));
+    if (audioCache.has(key)) return audioCache.get(key);
+    const pending = NexPath.api.synthesizeSpeech(key).then(blob => URL.createObjectURL(blob));
+    audioCache.set(key, pending);
+    pending.catch(() => audioCache.delete(key));
+    if (audioCache.size > 12) {
+      const [oldKey, oldPending] = audioCache.entries().next().value;
+      audioCache.delete(oldKey);
+      oldPending.then(url => URL.revokeObjectURL(url)).catch(() => {});
     }
-    const turns = interview.turns.map(turnView).join('');
-    const pending = answerDraft ? `<div class="msg user">${esc(answerDraft)}</div>` : '';
-    const pct = Math.round(interview.turnCount / interview.questionCount * 100);
-    const summary = interview.summary ? `<section class="card panel"><h2>Interview summary</h2><p>${esc(interview.summary.message)}</p><div class="checks two"><div><b>Strengths</b>${interview.summary.strengths.map(x => `<p>${esc(x)}</p>`).join('')}</div><div><b>Areas to improve</b>${interview.summary.areasToImprove.map(x => `<p>${esc(x)}</p>`).join('')}</div></div><h3>Next steps</h3><ol>${interview.summary.nextSteps.map(x => `<li>${esc(x)}</li>`).join('')}</ol><p class="sec-sub">Practice feedback uses the Relevance, Structure, Specificity, and Communication rubric. It does not predict hiring outcomes.</p></section>` : '';
-    return head + panel + `<section class="card panel"><div class="panel-head" style="margin:0"><div><h2>${esc(interview.role)} · ${esc(interview.mode)}</h2><p class="sec-sub">${interview.status === 'active' ? `Answered ${interview.turnCount} of ${interview.questionCount}` : 'Interview complete'} · ${esc(interview.difficulty)}</p></div><div style="display:flex;gap:8px"><button class="btn" data-iv="delete" ${busy ? 'disabled' : ''}>Delete</button><button class="btn btn-primary" data-iv="new" ${busy ? 'disabled' : ''}>New interview</button></div></div><div class="bar" style="margin-top:14px"><i style="width:${pct}%"></i></div></section><section class="card chat"><div class="chat-log" id="iv-log" aria-live="polite">${turns}${pending}${busy ? NexPath.ai.typing : ''}${error ? NexPath.ai.errBox(error, 'data-iv="retry"') : ''}</div>${interview.status === 'active' ? `<label class="switch-row" style="padding:8px 0"><span>Read interviewer replies aloud</span><input id="iv-speak" type="checkbox" ${speakReplies ? 'checked' : ''}></label><div class="composer"><textarea id="iv-answer" rows="2" placeholder="Type or record your answer" ${busy ? 'disabled' : ''}>${esc(answerDraft)}</textarea><button class="btn btn-primary" id="iv-send" ${busy ? 'disabled' : ''} aria-label="Send answer"><i data-lucide="send" class="i"></i></button></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn" data-iv="record" ${busy || !status.voiceAvailable ? 'disabled' : ''}><i data-lucide="mic" class="i"></i>${recording ? 'Stop recording' : 'Record answer'}</button><span class="sec-sub" role="status" aria-live="polite">${recording ? 'Listening…' : status.voiceAvailable ? 'Whisper tiny.en · Piper Amy low · audio stays local' : 'Speech models are loading; typing is available.'}</span></div>` : ''}</section>${summary}${list}`;
+    return pending;
   }
   async function play(text) {
-    if (!status?.voiceAvailable) return NexPath.toast('Local speech models are not ready.', 'info');
-    try { const blob = await NexPath.api.synthesizeSpeech(text.slice(0, 2000)), url = URL.createObjectURL(blob), player = new Audio(url); player.onended = () => URL.revokeObjectURL(url); player.onerror = () => URL.revokeObjectURL(url); await player.play(); }
-    catch (e) { NexPath.toast(e.message, 'error'); }
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    if (!status?.voiceAvailable) return NexPath.toast('Speech is not available right now. You can read replies on screen.', 'info');
+    const token = ++playToken;
+    stopAudio();
+    try {
+      const url = await cachedAudio(clean);
+      if (token !== playToken) return;
+      const player = new Audio(url);
+      currentAudio = player;
+      player.onended = () => { if (currentAudio === player) currentAudio = null; };
+      player.onerror = () => { if (currentAudio === player) currentAudio = null; };
+      await player.play();
+    } catch (e) {
+      if (token !== playToken) return;
+      stopAudio();
+      NexPath.toast(e.name === 'NotAllowedError' ? 'Tap the play button to hear the reply.' : (e.message || 'Could not play speech.'), 'error');
+    }
   }
+
+  const unavailableView = msg => `<section class="card panel iv-unavailable" role="alert"><div class="iv-setup-head"><span class="iv-mark warn"><i data-lucide="alert-circle" class="i"></i></span><div><h2>Interviewer isn't ready yet</h2><p class="sec-sub">${esc(msg)}</p></div></div><div class="iv-setup-foot"><button class="btn btn-primary" data-iv="status" ${checking ? 'disabled' : ''}>${checking ? 'Checking…' : 'Check again'}</button><p class="iv-hint"><i data-lucide="info" class="i"></i>Your saved interviews and progress are safe.</p></div></section>`;
+  const historyView = () => history.length ? `<section class="card panel"><div class="panel-head" style="margin-bottom:12px"><div><h2>Recent interviews</h2><p class="sec-sub">Resume an active session or review completed feedback.</p></div><span class="iv-count">${history.length}</span></div><div class="iv-history">${history.slice(0, 8).map(x => `<button class="iv-history-item" data-iv-resume="${x.interviewId}"><span class="stat-ico"><i data-lucide="${x.status === 'active' ? 'mic' : 'check-circle-2'}" class="i"></i></span><span class="iv-hi-main"><b>${esc(x.role)}</b><small>${esc(x.mode)} · ${esc(x.difficulty)} · ${x.turnCount}/${x.questionCount} answered</small></span><span class="iv-tag${x.status === 'active' ? ' live' : ''}">${x.status === 'active' ? 'Resume' : 'Complete'}</span></button>`).join('')}</div></section>` : '';
+
+  const feedbackView = (turn, index) => {
+    const f = turn.content || {};
+    const practice = f.practiceSteps || [];
+    return `<div class="iv-feedback card"><div class="iv-feedback-head"><div><span class="iv-kicker">Answer ${esc(turn.number)} feedback</span><h3>What the interviewer noticed</h3></div><button class="btn iv-sm" data-iv-speak="${index}"><i data-lucide="volume-2" class="i"></i>Listen</button></div><div class="iv-feedback-grid">${(f.strengths || []).map(x => `<div class="iv-note ok"><b><i data-lucide="check-circle-2" class="i"></i>What worked</b><p>${esc(x)}</p></div>`).join('')}${(f.improvements || []).map(x => `<div class="iv-note"><b><i data-lucide="lightbulb" class="i"></i>Try next</b><p>${esc(x)}</p></div>`).join('')}</div>${(f.evidence || []).length ? `<div class="iv-evidence"><b>Evidence from your answer</b>${(f.evidence || []).map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}<div class="iv-dims">${(f.dimensions || []).map(d => `<div class="iv-dim"><div class="iv-dim-top"><b>${esc(d.name)}</b><span class="iv-level iv-level-${esc(d.level || '')}">${esc(levelLabel(d.level))}</span></div><small>${esc(d.explanation)}</small></div>`).join('')}</div>${practice.map((x, i) => `<div class="iv-practice"><i data-lucide="target" class="i"></i><p><b>Practice step${practice.length > 1 ? ' ' + (i + 1) : ''}:</b> ${esc(x)}</p></div>`).join('')}</div>`;
+  };
+  const questionView = (turn, i) => `<div class="iv-log-item ai"><span class="iv-label"><i data-lucide="message-square" class="i"></i>Question ${esc(turn.number)}${i < 0 ? ' · new' : ''}</span><div class="msg ai">${NexPath.ai.md(String(turn.content || ''))}</div>${i >= 0 ? `<div class="iv-msg-actions"><button class="btn iv-sm" data-iv-speak="${i}"><i data-lucide="volume-2" class="i"></i>Play question</button></div>` : ''}</div>`;
+  const answerView = turn => `<div class="iv-log-item user"><span class="iv-label">Your answer</span><div class="msg user">${esc(String(turn.content || ''))}</div></div>`;
+  const turnView = (turn, i) => turn.kind === 'feedback' ? feedbackView(turn, i)
+    : turn.kind === 'answer' ? answerView(turn) : questionView(turn, i);
+
+  function view() {
+    const head = `<div class="iv-page-head"><div><h1>Mock interviewer</h1><p class="sub">Practice realistic interview questions with instant feedback and optional voice.</p></div><span class="iv-pill"><i data-lucide="lock" class="i"></i>Private &amp; local</span></div>`;
+    const list = historyView();
+    if (!status) {
+      if (!checking && statusError) return head + unavailableView(statusError) + list;
+      return head + `<section class="card panel iv-loading" role="status"><span class="spin"></span><div><b>Preparing your interviewer…</b><p class="sec-sub">Checking local model and voice availability.</p></div></section>`;
+    }
+    if (!status.available) return head + unavailableView(status.message || statusError || 'The local interviewer is not ready yet.') + list;
+    if (!interview) {
+      const roles = NexPath.skillAnalysis.names(), cur = NexPath.skillAnalysis.currentRole();
+      return head + `<section class="card panel iv-setup"><div class="iv-setup-head"><span class="iv-mark"><i data-lucide="mic" class="i"></i></span><div><h2>Set up your practice interview</h2><p class="sec-sub">Choose a role, interview style, difficulty, and length. You can resume later.</p></div></div><div class="form iv-form"><div class="field wide"><label for="iv-role">Role</label><select class="sel" id="iv-role">${roles.map(r => `<option${r === cur ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></div><div class="field"><label for="iv-mode">Interview type</label><select class="sel" id="iv-mode">${MODES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div><div class="field"><label for="iv-level">Difficulty</label><select class="sel" id="iv-level">${LEVELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div><div class="field"><label for="iv-count">Questions</label><select class="sel" id="iv-count"><option>3</option><option selected>5</option><option>7</option></select></div></div><div class="iv-setup-foot"><button class="btn btn-primary" id="iv-start" ${busy ? 'disabled' : ''}>${busy ? '<span class="spin sm"></span>Starting…' : '<i data-lucide="sparkles" class="i"></i>Start interview'}</button><p class="iv-hint"><i data-lucide="info" class="i"></i>Answers are saved to your session. Voice input is optional.</p></div>${error ? `<p class="msg err" style="margin-top:14px">${esc(error)}</p>` : ''}</section>` + list;
+    }
+    const isActive = interview.status === 'active';
+    const pct = Math.min(100, Math.round(interview.turnCount / interview.questionCount * 100));
+    const progressText = isActive ? `Question ${Math.min(interview.turnCount + 1, interview.questionCount)} of ${interview.questionCount}` : 'Interview complete';
+    const sessionHead = `<section class="card panel iv-session"><div class="iv-session-top"><div class="iv-session-title"><span class="stat-ico"><i data-lucide="mic" class="i"></i></span><div><h2>${esc(interview.role)} interview</h2><div class="iv-meta"><span class="iv-tag">${esc(interview.mode)}</span><span class="iv-tag">${esc(interview.difficulty)}</span><span class="iv-tag${isActive ? ' live' : ''}">${isActive ? 'In progress' : 'Complete'}</span></div></div></div><div class="iv-session-actions"><button class="btn iv-sm" data-iv="delete" ${busy ? 'disabled' : ''}><i data-lucide="trash-2" class="i"></i>Delete</button><button class="btn btn-primary iv-sm" data-iv="new" ${busy ? 'disabled' : ''}><i data-lucide="plus" class="i"></i>New interview</button></div></div><div class="iv-progress-row"><span>${progressText}</span><span>${pct}%</span></div><div class="bar iv-bar"><i style="width:${pct}%"></i></div></section>`;
+    const turns = interview.turns.map(turnView).join('');
+    const pending = busy && submittedAnswer ? `<div class="iv-log-item user"><span class="iv-label">Your answer</span><div class="msg user">${esc(submittedAnswer)}</div></div>` : '';
+    const live = liveQuestion ? questionView(liveQuestion, -1) : '';
+    const typing = busy ? `<div class="iv-log-item ai"><span class="iv-label">Interviewer</span><div class="iv-thinking"><div class="msg ai typing" role="status" aria-label="Thinking"><i></i><i></i><i></i></div>${busyNote ? `<small>${esc(busyNote)}</small>` : ''}</div></div>` : '';
+    const summary = interview.summary ? `<section class="card panel iv-summary"><div class="iv-setup-head"><span class="iv-mark ok"><i data-lucide="check-circle-2" class="i"></i></span><div><h2>Interview summary</h2><p class="sec-sub">${esc(interview.summary.message)}</p></div></div><div class="checks two iv-summary-grid"><div class="iv-summary-box"><b>Strengths</b><ul>${interview.summary.strengths.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div><div class="iv-summary-box"><b>Areas to improve</b><ul>${interview.summary.areasToImprove.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div><div class="iv-nextsteps"><h3>Next steps</h3><ol>${interview.summary.nextSteps.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div><p class="iv-disclaimer"><i data-lucide="info" class="i"></i>Practice feedback uses the Relevance, Structure, Specificity, and Communication rubric. It does not predict hiring outcomes.</p></section>` : '';
+    const voiceStatus = recording ? '<i class="iv-dot"></i>Listening… tap stop when finished' : transcribing ? 'Transcribing locally…' : status.voiceAvailable ? 'Voice stays local. Review the transcript before sending.' : 'Voice input is unavailable; typing works normally.';
+    const composer = isActive ? `<div class="iv-compose"><div class="iv-compose-head"><span class="iv-label"><i data-lucide="message-square" class="i"></i>Your answer</span><label class="iv-toggle"><input id="iv-speak" type="checkbox" ${speakReplies ? 'checked' : ''}><span>Read replies aloud</span></label></div><div class="composer iv-composer"><textarea id="iv-answer" rows="2" placeholder="Type your answer, or record it below…" ${busy || transcribing ? 'disabled' : ''}>${esc(answerDraft)}</textarea><button class="btn btn-primary" id="iv-send" ${busy || transcribing || !answerDraft.trim() ? 'disabled' : ''} aria-label="Send answer" title="Send answer (Enter)"><i data-lucide="send" class="i"></i></button></div><div class="iv-toolbar"><button class="btn iv-record${recording ? ' recording' : ''}" data-iv="record" ${busy || transcribing || !status.voiceAvailable ? 'disabled' : ''}><i data-lucide="${recording ? 'square' : 'mic'}" class="i"></i>${recording ? 'Stop recording' : transcribing ? 'Transcribing…' : 'Record answer'}</button><span class="iv-voice-status${recording ? ' live' : ''}" role="status" aria-live="polite">${voiceStatus}</span></div></div>` : '';
+    return head + sessionHead + `<section class="card chat iv-chat"><div class="chat-log" id="iv-log" aria-live="polite">${turns}${pending}${live}${typing}${error ? NexPath.ai.errBox(error, 'data-iv="retry"') : ''}</div>${composer}</section>` + summary + list;
+  }
+
   async function sendAnswer(text = answerDraft) {
-    if (busy || !interview || interview.status !== 'active' || !text.trim()) return;
-    answerDraft = text.trim(); turnId ||= newId(); busy = true; error = ''; NexPath.emit('change');
+    if (busy || !interview || interview.status !== 'active' || !String(text || '').trim()) return;
+    const answer = String(text).trim();
+    submittedAnswer = answer; answerDraft = ''; turnId ||= newId();
+    const finalTurn = interview.turnCount + 1 >= interview.questionCount;
+    busy = true; error = ''; liveQuestion = null; busyNote = finalTurn ? 'Preparing your interview feedback…' : 'Evaluating your answer…';
+    stopAllAudio();
+    NexPath.emit('change');
+    if (finalTurn && speakReplies && status.voiceAvailable) void play('Thanks for your answer. Let me put together your interview feedback.');
+    let spokenNext = false, spokenSummary = false;
     try {
-      const result = await NexPath.api.answerInterview(interview.interviewId, answerDraft, turnId);
-      interview = result.interview; answerDraft = ''; turnId = ''; await loadHistory();
-      if (speakReplies && status.voiceAvailable) void play(result.nextQuestion || (result.interview.summary ? `${result.interview.summary.message} ${result.interview.summary.nextSteps.join('. ')}` : feedbackText(result.feedback)));
+      const result = await NexPath.api.answerInterviewStream(interview.interviewId, answer, turnId, event => {
+        if (event.type === 'next_question' && typeof event.question === 'string' && event.question.trim()) {
+          liveQuestion = { kind: 'question', number: event.number || interview.turnCount + 2, content: event.question };
+          busyNote = 'Finishing feedback…';
+          NexPath.emit('change');
+          if (speakReplies && status.voiceAvailable) { spokenNext = true; void play(event.question); }
+        } else if (event.type === 'summary_message' && typeof event.message === 'string' && event.message.trim()) {
+          busyNote = 'Finishing your written feedback…';
+          NexPath.emit('change');
+          if (speakReplies && status.voiceAvailable) { spokenSummary = true; void play(event.message); }
+        }
+      });
+      interview = result.interview; answerDraft = ''; submittedAnswer = ''; turnId = ''; liveQuestion = null; busyNote = '';
       if (interview.status === 'finished') NexPath.logActivity('analysis', `Completed a mock interview for ${interview.role}`);
-    } catch (e) { error = e.message; }
-    busy = false; NexPath.emit('change');
+      try { history = await NexPath.api.listInterviews(); } catch {}
+      busy = false; NexPath.emit('change');
+      if (speakReplies && status.voiceAvailable) {
+        if (interview.status === 'active' && result.nextQuestion && !spokenNext) void play(result.nextQuestion);
+        else if (interview.status === 'finished' && interview.summary) {
+          if (spokenSummary) {
+            const speaking = currentAudio && !currentAudio.paused && !currentAudio.ended;
+            const steps = interview.summary.nextSteps.join('. ');
+            if (!speaking && steps) void play(`Next step: ${steps}`);
+          } else void play(`${interview.summary.message} ${interview.summary.nextSteps.join('. ')}`);
+        }
+      }
+    } catch (e) { liveQuestion = null; busyNote = ''; error = e.message; answerDraft = answer; submittedAnswer = ''; stopAllAudio(); busy = false; NexPath.emit('change'); }
   }
+
   async function record() {
-    if (recording && recorder) { recorder.stop(); return; }
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return NexPath.toast('Microphone recording is not supported. Type your answer instead.', 'error');
+    if (recording && recorder) { try { recorder.stop(); } catch {} return; }
+    if (transcribing) return;
+    if (!window.isSecureContext) return NexPath.toast('Microphone access requires a secure page. Open NexPath on localhost or over HTTPS.', 'error');
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return NexPath.toast('Microphone recording is not supported in this browser. Type your answer instead.', 'error');
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true }); recorder = new MediaRecorder(stream); const chunks = [];
+      stopAllAudio();
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks = [];
+      const supportedMime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
+        .find(type => MediaRecorder.isTypeSupported?.(type));
+      recorder = supportedMime ? new MediaRecorder(mediaStream, { mimeType: supportedMime }) : new MediaRecorder(mediaStream);
+      const mime = recorder.mimeType || 'audio/webm';
       recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      recorder.onerror = () => { recording = false; transcribing = false; mediaStream?.getTracks().forEach(t => t.stop()); mediaStream = null; recorder = null; NexPath.emit('change'); NexPath.toast('Recording stopped unexpectedly. Try again or type your answer.', 'error'); };
       recorder.onstop = async () => {
-        recording = false; stream?.getTracks().forEach(t => t.stop()); stream = null; NexPath.emit('change');
-        try { const transcript = await NexPath.api.transcribeSpeech(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })); answerDraft = transcript.text; turnId = ''; NexPath.emit('change'); const input = $('#iv-answer'); if (input) { input.value = answerDraft; input.focus(); } NexPath.toast('Transcript ready. Review it, then send your answer.', 'success'); }
-        catch (e) { NexPath.toast(e.message, 'error'); }
+        recording = false; transcribing = true;
+        mediaStream?.getTracks().forEach(t => t.stop()); mediaStream = null; recorder = null;
+        NexPath.emit('change');
+        try {
+          const transcript = await NexPath.api.transcribeSpeech(new Blob(chunks, { type: mime }));
+          answerDraft = transcript.text; turnId = ''; transcribing = false;
+          NexPath.emit('change');
+          const input = $('#iv-answer'); if (input) { input.value = answerDraft; input.focus(); }
+          NexPath.toast('Transcript ready. Review it, then send your answer.', 'success');
+        } catch (e) { transcribing = false; NexPath.emit('change'); NexPath.toast(e.message, 'error'); }
       };
       recorder.start(); recording = true; NexPath.emit('change');
-    } catch (e) { NexPath.toast(e.name === 'NotAllowedError' ? 'Allow microphone access to record an answer.' : 'Could not start the microphone. You can type instead.', 'error'); }
+    } catch (e) { mediaStream?.getTracks().forEach(t => t.stop()); mediaStream = null; recorder = null; NexPath.toast(e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'Allow microphone access for NexPath in your browser settings, then try again.' : `Could not start the microphone${e.name ? ` (${e.name})` : ''}. You can type instead.`, 'error'); }
   }
+
   function bind() {
-    if (!status && !checking) void refresh();
+    if (!status && !checking && !statusRequested) { statusRequested = true; void refresh(); }
     const start = $('#iv-start'); if (start) start.onclick = async () => {
+      const payload = { role: $('#iv-role').value, mode: $('#iv-mode').value, difficulty: $('#iv-level').value, questionCount: +$('#iv-count').value };
       busy = true; error = ''; NexPath.emit('change');
-      try { interview = await NexPath.api.startInterview({ role: $('#iv-role').value, mode: $('#iv-mode').value, difficulty: $('#iv-level').value, questionCount: +$('#iv-count').value }); await loadHistory(); }
-      catch (e) { error = e.message; }
-      busy = false; NexPath.emit('change');
-      const first = interview?.turns.find(x => x.kind === 'question'); if (speakReplies && status.voiceAvailable && first) void play(first.content);
+      try {
+        interview = await NexPath.api.startInterview(payload);
+        try { history = await NexPath.api.listInterviews(); } catch {}
+        const first = interview.turns.find(x => x.kind === 'question');
+        busy = false; NexPath.emit('change');
+        if (speakReplies && status.voiceAvailable && first) void play(first.content);
+      } catch (e) { error = e.message; busy = false; NexPath.emit('change'); }
     };
     document.querySelectorAll('[data-iv]').forEach(b => b.onclick = () => {
       const a = b.dataset.iv;
       if (a === 'status') return void refresh();
       if (a === 'record') return void record();
       if (a === 'retry') return void sendAnswer();
-      if (a === 'new') { interview = null; answerDraft = ''; turnId = ''; error = ''; return NexPath.emit('change'); }
-      if (a === 'delete' && interview && confirm('Delete this interview and its saved answers?')) void NexPath.api.deleteInterview(interview.interviewId).then(async () => { interview = null; answerDraft = ''; turnId = ''; await loadHistory(); NexPath.emit('change'); }).catch(e => NexPath.toast(e.message, 'error'));
+      if (a === 'new') { stopAllAudio(); interview = null; answerDraft = ''; submittedAnswer = ''; turnId = ''; error = ''; liveQuestion = null; busyNote = ''; return NexPath.emit('change'); }
+      if (a === 'delete' && interview && confirm('Delete this interview and its saved answers?')) void NexPath.api.deleteInterview(interview.interviewId).then(async () => { stopAllAudio(); interview = null; answerDraft = ''; turnId = ''; error = ''; await loadHistory(); NexPath.emit('change'); }).catch(e => NexPath.toast(e.message, 'error'));
     });
-    document.querySelectorAll('[data-iv-resume]').forEach(b => b.onclick = () => void NexPath.api.resumeInterview(b.dataset.ivResume).then(x => { interview = x; error = ''; answerDraft = ''; turnId = ''; NexPath.emit('change'); }).catch(e => NexPath.toast(e.message, 'error')));
+    document.querySelectorAll('[data-iv-resume]').forEach(b => b.onclick = () => void NexPath.api.resumeInterview(b.dataset.ivResume).then(x => { stopAllAudio(); interview = x; error = ''; answerDraft = ''; turnId = ''; liveQuestion = null; busyNote = ''; NexPath.emit('change'); }).catch(e => NexPath.toast(e.message, 'error')));
     document.querySelectorAll('[data-iv-speak]').forEach(b => b.onclick = () => { const t = interview?.turns[Number(b.dataset.ivSpeak)]; if (t) void play(t.kind === 'feedback' ? feedbackText(t.content) : t.content); });
     const toggle = $('#iv-speak'); if (toggle) toggle.onchange = () => { speakReplies = toggle.checked; };
     const input = $('#iv-answer'), send = $('#iv-send');
-    if (input && send) { input.oninput = () => { answerDraft = input.value; }; send.onclick = () => void sendAnswer(input.value); input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send.click(); } }; }
+    if (input && send) {
+      input.oninput = () => { answerDraft = input.value; send.disabled = busy || transcribing || !answerDraft.trim(); };
+      send.onclick = () => void sendAnswer(input.value);
+      input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send.click(); } };
+    }
     const log = $('#iv-log'); if (log) log.scrollTop = log.scrollHeight;
   }
   return { view, bind };
@@ -1095,8 +1769,8 @@ NexPath.help = (() => {
     ['How does the Career Roadmap work?', 'It turns your missing core and nice-to-have skills into stages with steps you can tick off. When you re-analyze your resume and a skill now appears, that step drops out and your progress is recalculated.'],
     ['How do I turn on the AI Career Mentor and Mock Interviewer?', 'Set NEXPATH_ENABLE_LOCAL_MODEL=1 in nexpath-backend/.env and start Docker Compose with the ai profile. The first start downloads the local text and speech models into Docker volumes. The Mock Interviewer can take typed or microphone answers and reads replies aloud. Microphone access is optional; you never need to paste a provider key into this browser.'],
     ['The AI says it can’t connect or returns an error. What should I check?', 'Open Settings to check the local model status. Make sure Ollama is running and the configured model download completed. Your profile and progress remain available while the mentor is offline.'],
-    ['Where is my data stored?', 'Profile and learning data are saved in PostgreSQL for this anonymous browser session. The session token stays in this browser tab so the app can load your data after a refresh. Export your data before closing the tab or clearing browser session data.'],
-    ['How long is my data kept?', 'An anonymous session expires 90 days after it is created. After expiry, the token stops working; expired records are removed by the operator cleanup task. Local AI runs in your Docker services, and only the context you select is included in mentor requests. Interview answers are saved until you delete them or the session expires.'],
+    ['Where is my data stored?', 'Profile and learning data are saved in PostgreSQL for your NexPath account, or for your anonymous guest session if you continue as a guest. The browser keeps the session token in local storage so your analyzed resume and progress reload automatically; sign in on another browser to restore the same account workspace.'],
+    ['How long is my data kept?', 'Anonymous guest sessions expire 90 days after they are created; account sessions stay active for 365 days and renew when you sign in. After expiry, the token stops working and expired records are removed by the operator cleanup task. Local AI runs in your Docker services, and mentor requests automatically include your saved target role, skills, Resume analysis, and roadmap without your original file or full resume text. Interview answers are saved until you delete them or the session expires.'],
     ['Can I export or delete everything I saved?', 'Use Export my data to download your saved profile, resume summary, activity, mentor conversation, interviews and roadmap versions. Use Delete all data to remove saved feature data from this session. Closing the tab removes its session token from this browser, but saved server data remains until the retention cleanup runs.'],
   ];
   const act = () => storage.get('activity', []);
@@ -1118,8 +1792,8 @@ NexPath.help = (() => {
     <section class="card panel"><div class="panel-head"><div><h2>Frequently asked questions</h2></div><input class="sel" id="faq-q" type="search" placeholder="Search questions…" aria-label="Search questions" style="min-width:220px"></div>
       <div id="faq">${FAQ.map(([q, a]) => `<details class="faq"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}</div>
       <p class="sec-sub" id="faq-none" hidden style="margin-top:8px">No questions match your search.</p></section>
-    <div class="grid2 ra-grid"><section class="card panel"><h2>Your data</h2><p class="sec-sub" style="margin:4px 0 16px">Saved in PostgreSQL for this browser session. Provider credentials are not accepted or included in exports.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-hp="export"><i data-lucide="download" class="i"></i>Export my data</button><button class="btn" data-hp="delete"><i data-lucide="trash-2" class="i"></i>Delete all data</button></div><p class="sec-sub" style="margin-top:12px">Anonymous sessions expire 90 days after creation. Mentor requests include only selected context and bounded history; interviewer requests include your active answer.</p></section>
+    <div class="grid2 ra-grid"><section class="card panel"><h2>Your data</h2><p class="sec-sub" style="margin:4px 0 16px">Saved in PostgreSQL for your account or guest session. Provider credentials are not accepted or included in exports.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-hp="export"><i data-lucide="download" class="i"></i>Export my data</button><button class="btn" data-hp="delete"><i data-lucide="trash-2" class="i"></i>Delete all data</button></div><p class="sec-sub" style="margin-top:12px">Guest sessions expire 90 days after creation; account sessions last 365 days and renew on sign-in. Mentor requests include your saved role, skills, Resume analysis, roadmap, and bounded history; interviewer requests include your active answer.</p></section>
     <section class="card panel"><h2>Shortcuts</h2><dl class="plist" style="margin-top:12px;grid-template-columns:1fr"><div><dt>Send a chat message</dt><dd>Enter (Shift+Enter for a new line)</dd></div><div><dt>Close dialogs, menus and the mobile menu</dt><dd>Esc</dd></div></dl></section></div>
     ${SUPPORT_EMAIL ? `<section class="card panel"><h2>Contact us</h2><p class="sec-sub" style="margin:4px 0 16px">Can’t find what you need?</p><a class="btn btn-primary" href="mailto:${esc(SUPPORT_EMAIL)}?subject=NexPath%20support"><i data-lucide="mail" class="i"></i>Email support</a></section>` : ''}`;
   }
@@ -1294,8 +1968,16 @@ NexPath.calendar = (() => {
   const ACT_ICON = { resume: 'file-up', analysis: 'file-check', profile: 'user-round-pen', goal: 'target' };
 
   const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
-  const firstName = () => (P.get().name || '').trim().split(/\s+/)[0];
-  const initials = () => { const n = (P.get().name || '').trim().split(/\s+/); return n[0] ? (n[0][0] + (n[1]?.[0] || '')).toUpperCase() : 'N'; };
+  const accountName = () => String(NexPath.api.user?.name || '').trim();
+  const displayName = () => {
+    const profileName = String(P.get().name || '').trim();
+    return profileName || accountName();
+  };
+  const firstName = () => displayName().split(/\s+/)[0] || '';
+  const initials = () => {
+    const n = displayName().split(/\s+/).filter(Boolean);
+    return n[0] ? (n[0][0] + (n[1]?.[0] || '')).toUpperCase() : 'N';
+  };
   const ago = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'Just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
 
   /* ---------- Sidebar ---------- */
@@ -1305,9 +1987,9 @@ NexPath.calendar = (() => {
     $('#nav-prefs').innerHTML = html(NAV.prefs);
   }
   function renderIdentity() {
-    const p = P.get();
+    const p = P.get(), name = displayName();
     $('#me-avatar').textContent = $('#top-avatar').textContent = initials();
-    $('#me-name').textContent = p.name || 'Student';
+    $('#me-name').textContent = name || 'Student';
     $('#me-sub').textContent = p.college || 'Complete your profile';
   }
   const openDrawer = o => { $('#sidebar').classList.toggle('open', o); $('#scrim').hidden = !o; document.body.classList.toggle('lock', o); };
@@ -1387,7 +2069,7 @@ NexPath.calendar = (() => {
     const nav = ALL.find(n => n.id === id);
     NexPath.skillAnalysis.sync();
     const view = $('#view');
-    renderNav(id); renderIdentity();
+    renderNav(id); renderIdentity(); renderAccountMenu();
     view.innerHTML = views[id] ? views[id]() : comingSoon(nav);
     icons();
     if (id === 'resume') NexPath.resume.bind();
@@ -1427,18 +2109,113 @@ NexPath.calendar = (() => {
     pop.hidden = !open; btn.setAttribute('aria-expanded', String(open));
   }
 
+  /* ---------- Account shell ---------- */
+  function renderAccountMenu() {
+    const user = NexPath.api.user;
+    const summary = $('#acct-summary');
+    if (summary) summary.textContent = user ? `Signed in as ${user.name || user.email}${user.email ? ` · ${user.email}` : ''}` : 'Guest session · saved in this browser';
+    const account = $('#menu-account'), logout = $('#menu-logout');
+    if (account) account.hidden = !!user;
+    if (logout) logout.hidden = !user;
+  }
+  function showAuthError(message) {
+    const box = $('#auth-error');
+    if (!box) return;
+    box.textContent = message || '';
+    box.hidden = !message;
+  }
+  let authMode = 'login';
+  function setAuthMode(mode) {
+    authMode = mode === 'register' ? 'register' : 'login';
+    const registering = authMode === 'register';
+    const title = $('#auth-title'), sub = $('#auth-sub'), nameField = $('#auth-name-field');
+    const submit = $('#auth-submit'), password = $('#auth-password');
+    if (title) title.textContent = registering ? 'Create your NexPath account' : 'Sign in to NexPath';
+    if (sub) sub.textContent = registering ? 'Create an account to keep your analyzed resume, roadmap and mentor context across reloads and sign-ins.' : 'Sign in to pick up your saved resume, skills, roadmap and mentor context.';
+    if (nameField) nameField.hidden = !registering;
+    if (submit) { const label = submit.querySelector('span'); if (label) label.textContent = registering ? 'Create account' : 'Sign in'; }
+    if (password) password.autocomplete = registering ? 'new-password' : 'current-password';
+    document.querySelectorAll('[data-auth-mode]').forEach(button => {
+      const on = button.dataset.authMode === authMode;
+      button.classList.toggle('on', on); button.setAttribute('aria-selected', String(on));
+    });
+    showAuthError('');
+  }
+  function showAuthScreen(mode = 'login') {
+    document.querySelectorAll('.pop').forEach(pop => pop.hidden = true);
+    const shell = $('#app-shell'), screen = $('#auth-screen');
+    if (shell) shell.hidden = true;
+    if (screen) screen.hidden = false;
+    document.body.classList.remove('lock');
+    setAuthMode(mode);
+    icons();
+    setTimeout(() => { const field = $('#auth-email'); if (field && !screen.hidden) field.focus(); }, 30);
+  }
+  function enterApp() {
+    const screen = $('#auth-screen'), shell = $('#app-shell');
+    if (screen) screen.hidden = true;
+    if (shell) shell.hidden = false;
+    render(true); renderNotifs();
+  }
+  let authBusy = false;
+  async function submitAuth() {
+    if (authBusy) return;
+    const name = ($('#auth-name')?.value || '').trim();
+    const email = ($('#auth-email')?.value || '').trim();
+    const password = $('#auth-password')?.value || '';
+    const registering = authMode === 'register';
+    if (registering && !name) return showAuthError('Enter your name.');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return showAuthError('Enter a valid email address.');
+    if (registering && password.length < 8) return showAuthError('Password must be between 8 and 128 characters.');
+    if (!password) return showAuthError('Enter your password.');
+    authBusy = true;
+    const submit = $('#auth-submit'), guest = $('#auth-guest');
+    if (submit) submit.disabled = true;
+    if (guest) guest.disabled = true;
+    showAuthError('');
+    try {
+      if (registering) await NexPath.api.register(name, email, password);
+      else await NexPath.api.login(email, password);
+      location.reload();
+    } catch (error) {
+      showAuthError(error.message || 'Could not complete that request. Check the details and retry.');
+      authBusy = false;
+      if (submit) submit.disabled = false;
+      if (guest) guest.disabled = false;
+    }
+  }
+
   /* ---------- Init ---------- */
   document.addEventListener('DOMContentLoaded', () => {
     $('#today').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     P.init();
     current = location.hash.slice(1) || 'overview';
     $('#view').innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
+    document.querySelectorAll('[data-auth-mode]').forEach(button => button.onclick = () => {
+      setAuthMode(button.dataset.authMode);
+      if (authMode === 'register') $('#auth-name')?.focus(); else $('#auth-email')?.focus();
+    });
+    const authForm = $('#auth-form');
+    if (authForm) authForm.onsubmit = event => { event.preventDefault(); void submitAuth(); };
+    if ($('#auth-submit')) $('#auth-submit').onclick = () => void submitAuth();
+    ['#auth-name', '#auth-email', '#auth-password'].forEach(selector => {
+      const input = $(selector); if (input) input.addEventListener('input', () => showAuthError(''));
+    });
+    const guest = $('#auth-guest');
+    if (guest) guest.onclick = async () => {
+      if (authBusy) return;
+      authBusy = true; guest.disabled = true; showAuthError('');
+      try { await NexPath.api.startGuest(); location.reload(); }
+      catch (error) { showAuthError(error.message || 'Could not start a guest session.'); authBusy = false; guest.disabled = false; }
+    };
     const boot = async () => {
       $('#view').innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
       try {
         await NexPath.api.initialize();
-        render(true); renderNotifs();
+        enterApp();
       } catch (error) {
+        if (error.code === 'auth_required' || error.status === 401) { showAuthScreen('login'); return; }
+        $('#auth-screen').hidden = true; $('#app-shell').hidden = false;
         $('#view').innerHTML = `<section class="card panel"><div class="empty"><div class="stat-ico"><i data-lucide="cloud-off" class="i"></i></div><h1>Couldn’t connect to NexPath</h1><p>${esc(error.message)}</p><button class="btn btn-primary" id="api-retry"><i data-lucide="refresh-cw" class="i"></i>Retry connection</button></div></section>`;
         $('#api-retry').onclick = boot;
         icons();
@@ -1452,6 +2229,11 @@ NexPath.calendar = (() => {
       if (act) {
         togglePop($('#bell'), $('#bell-pop'), false);
         if (act.dataset.act === 'edit-profile') P.open();
+        if (act.dataset.act === 'account') { showAuthScreen('login'); return; }
+        if (act.dataset.act === 'logout') {
+          NexPath.api.logout().catch(() => {}).finally(() => location.reload());
+          return;
+        }
         if (act.dataset.act === 'reset' && confirm('Delete your saved profile, resume summary and activity from NexPath? This cannot be undone.')) {
           NexPath.api.reset().then(() => { storage.clear(); render(); renderNotifs(); toast('Saved data cleared.', 'success'); })
             .catch(error => toast(error.message, 'error'));

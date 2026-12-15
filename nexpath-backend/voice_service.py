@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import io
+import logging
 import os
 import tempfile
+import threading
+import wave
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-import wave
-import gc
-import logging
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -20,7 +21,38 @@ PIPER_NAME = os.getenv("PIPER_VOICE", "en_US-amy-low")
 VOICE_PATH = MODEL_DIR / "piper" / f"{PIPER_NAME}.onnx"
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
 runtime: dict[str, Any] = {}
+_load_lock = threading.Lock()
+_whisper_lock = threading.Lock()
+_piper_lock = threading.Lock()
 logger = logging.getLogger("nexpath.voice")
+
+
+def _whisper_model() -> Any:
+    model = runtime.get("whisper")
+    if model is not None:
+        return model
+    with _load_lock:
+        model = runtime.get("whisper")
+        if model is None:
+            from faster_whisper import WhisperModel
+
+            model = WhisperModel(runtime["whisper_path"], device="cpu", compute_type="int8")
+            runtime["whisper"] = model
+        return model
+
+
+def _piper_voice() -> Any:
+    voice = runtime.get("piper")
+    if voice is not None:
+        return voice
+    with _load_lock:
+        voice = runtime.get("piper")
+        if voice is None:
+            from piper_tts import PiperVoice
+
+            voice = PiperVoice.load(str(VOICE_PATH))
+            runtime["piper"] = voice
+        return voice
 
 
 @asynccontextmanager
@@ -28,6 +60,13 @@ async def lifespan(_app: FastAPI):
     from faster_whisper.utils import download_model
 
     runtime["whisper_path"] = download_model(WHISPER_NAME, cache_dir=str(MODEL_DIR / "whisper"))
+    if VOICE_PATH.is_file():
+        try:
+            # Keep both small local models resident so interview turns do not pay reload latency.
+            _whisper_model()
+            _piper_voice()
+        except Exception as exc:
+            logger.warning("Voice model preload failed (%s); retrying on demand.", type(exc).__name__)
     yield
     runtime.clear()
 
@@ -50,27 +89,32 @@ def transcribe(audio: UploadFile = File(...)) -> dict[str, str]:
     data = audio.file.read(MAX_AUDIO_BYTES + 1)
     if not data or len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(413, "Audio must be between 1 byte and 15 MB.")
-    if not audio.content_type or not audio.content_type.startswith("audio/"):
+    media_type = (audio.content_type or "").split(";", 1)[0].strip().lower()
+    if not media_type.startswith("audio/"):
         raise HTTPException(415, "Upload an audio recording.")
     suffix = {"audio/webm": ".webm", "audio/wav": ".wav", "audio/x-wav": ".wav",
-              "audio/ogg": ".ogg", "audio/mp4": ".mp4", "audio/mpeg": ".mp3"}.get(audio.content_type, ".audio")
+              "audio/ogg": ".ogg", "audio/mp4": ".mp4", "audio/mpeg": ".mp3"}.get(media_type, ".audio")
     with tempfile.NamedTemporaryFile(suffix=suffix) as sample:
         sample.write(data)
         sample.flush()
-        from faster_whisper import WhisperModel
-
-        model = WhisperModel(runtime["whisper_path"], device="cpu", compute_type="int8")
         try:
-            segments, _info = model.transcribe(
-                sample.name, language="en", beam_size=1, vad_filter=True, condition_on_previous_text=False
-            )
-            text = " ".join(segment.text.strip() for segment in segments).strip()
+            model = _whisper_model()
+            with _whisper_lock:
+                segments, _info = model.transcribe(
+                    sample.name, language="en", beam_size=1, vad_filter=True, condition_on_previous_text=False
+                )
+                text = " ".join(segment.text.strip() for segment in segments).strip()
+                if not text:
+                    # Short or quiet microphone clips can be dropped by VAD; retry the same clip without it.
+                    segments, _info = model.transcribe(
+                        sample.name, language="en", beam_size=1, vad_filter=False, condition_on_previous_text=False
+                    )
+                    text = " ".join(segment.text.strip() for segment in segments).strip()
+        except HTTPException:
+            raise
         except Exception as exc:
             logger.warning("Local audio transcription failed (%s).", type(exc).__name__)
             raise HTTPException(422, "This audio could not be transcribed. Try recording again or type your answer.") from exc
-        finally:
-            del model
-            gc.collect()
     if not text:
         raise HTTPException(422, "No clear speech was detected. Try recording again or type your answer.")
     return {"text": text, "modelId": WHISPER_NAME}
@@ -78,16 +122,15 @@ def transcribe(audio: UploadFile = File(...)) -> dict[str, str]:
 
 @app.post("/synthesize")
 def synthesize(payload: SpeechText) -> Response:
-    import io
-
-    from piper_tts import PiperVoice
-
-    voice = PiperVoice.load(str(VOICE_PATH))
     output = io.BytesIO()
     try:
-        with wave.open(output, "wb") as wav_file:
-            voice.synthesize_wav(payload.text, wav_file)
-    finally:
-        del voice
-        gc.collect()
+        voice = _piper_voice()
+        with _piper_lock:
+            with wave.open(output, "wb") as wav_file:
+                voice.synthesize_wav(payload.text, wav_file)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Local speech synthesis failed (%s).", type(exc).__name__)
+        raise HTTPException(422, "This reply could not be spoken aloud. Read it on screen instead.") from exc
     return Response(output.getvalue(), media_type="audio/wav", headers={"Cache-Control": "no-store"})
