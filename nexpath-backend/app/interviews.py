@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+import json
+from typing import Any, Iterator
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.errors import ApiError
-from app.interview_ai import RUBRIC_VERSION, assess_answer, first_question
+from app.interview_ai import RUBRIC_VERSION, assess_answer, first_question, stream_assess_answer
 from app.models import InterviewRecord
 from app.schemas import (
     InterviewAnswerRequest, InterviewAnswerResponse, InterviewCreateRequest,
@@ -64,12 +65,7 @@ def get_interview(db: Session, session_id: UUID, interview_id: UUID) -> Intervie
     return _view(_owned(db, session_id, interview_id))
 
 
-def submit_answer(
-    db: Session, session_id: UUID, interview_id: UUID, payload: InterviewAnswerRequest
-) -> InterviewAnswerResponse:
-    row = _owned(db, session_id, interview_id, lock=True)
-    if row.last_turn_id == payload.turnId and row.last_response:
-        return InterviewAnswerResponse.model_validate(row.last_response)
+def _answer_row(row: InterviewRecord) -> tuple[int, str, list[str]]:
     if row.status != "active":
         raise ApiError(409, "interview_finished", "This interview is finished. Start a new session to continue practicing.")
     if row.turn_count >= row.question_count:
@@ -84,11 +80,13 @@ def submit_answer(
     prior_feedback = [
         str(turn.get("content", "")) for turn in row.turns if turn.get("kind") == "feedback"
     ]
-    feedback, next_question, summary = assess_answer(
-        role=row.role, mode=row.mode, difficulty=row.difficulty,
-        question_number=question_number, question_count=row.question_count,
-        question=question, answer=payload.answer, prior_feedback=prior_feedback,
-    )
+    return question_number, question, prior_feedback
+
+
+def _store_answer(
+    db: Session, row: InterviewRecord, payload: InterviewAnswerRequest,
+    question_number: int, feedback: Any, next_question: str | None, summary: dict[str, object] | None,
+) -> InterviewAnswerResponse:
     row.turns = [
         *row.turns,
         {"kind": "answer", "number": question_number, "content": payload.answer},
@@ -112,6 +110,68 @@ def submit_answer(
     row.last_response = response.model_dump(mode="json")
     db.commit()
     return response
+
+
+def submit_answer(
+    db: Session, session_id: UUID, interview_id: UUID, payload: InterviewAnswerRequest
+) -> InterviewAnswerResponse:
+    row = _owned(db, session_id, interview_id, lock=True)
+    if row.last_turn_id == payload.turnId and row.last_response:
+        return InterviewAnswerResponse.model_validate(row.last_response)
+    question_number, question, prior_feedback = _answer_row(row)
+    feedback, next_question, summary = assess_answer(
+        role=row.role, mode=row.mode, difficulty=row.difficulty,
+        question_number=question_number, question_count=row.question_count,
+        question=question, answer=payload.answer, prior_feedback=prior_feedback,
+    )
+    return _store_answer(db, row, payload, question_number, feedback, next_question, summary)
+
+
+def stream_submit_answer(
+    db: Session, session_id: UUID, interview_id: UUID, payload: InterviewAnswerRequest
+) -> Iterator[str]:
+    row = _owned(db, session_id, interview_id, lock=True)
+
+    def emit(event_type: str, **payload_data: Any) -> str:
+        return json.dumps({"type": event_type, **payload_data}, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+    if row.last_turn_id == payload.turnId and row.last_response:
+        response = InterviewAnswerResponse.model_validate(row.last_response)
+        def replay() -> Iterator[str]:
+            yield emit("done", response=response.model_dump(mode="json"))
+        return replay()
+    question_number, question, prior_feedback = _answer_row(row)
+
+    def events() -> Iterator[str]:
+        try:
+            for kind, value in stream_assess_answer(
+                role=row.role, mode=row.mode, difficulty=row.difficulty,
+                question_number=question_number, question_count=row.question_count,
+                question=question, answer=payload.answer, prior_feedback=prior_feedback,
+            ):
+                if kind == "next_question" and isinstance(value, str):
+                    yield emit("next_question", question=value, number=question_number + 1)
+                elif kind == "summary_message" and isinstance(value, str):
+                    yield emit("summary_message", message=value)
+                elif kind == "result":
+                    feedback, next_question, summary = value  # type: ignore[misc]
+                    response = _store_answer(
+                        db, row, payload, question_number, feedback, next_question, summary
+                    )
+                    yield emit("done", response=response.model_dump(mode="json"))
+                    return
+            raise ApiError(502, "interview_model_error", "The local interviewer could not complete this turn. Retry.")
+        except ApiError as exc:
+            db.rollback()
+            yield emit("error", error={"code": exc.code, "message": exc.message})
+        except Exception:
+            db.rollback()
+            yield emit("error", error={
+                "code": "interview_model_error",
+                "message": "The local interviewer could not complete this turn. Retry the same turn.",
+            })
+
+    return events()
 
 
 def delete_interview(db: Session, session_id: UUID, interview_id: UUID) -> None:

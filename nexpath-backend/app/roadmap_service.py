@@ -49,6 +49,17 @@ def _date_value(value: Any) -> date | None:
         return None
 
 
+def _evidence_key(resume: dict[str, Any]) -> str | None:
+    if not resume:
+        return None
+    present = sorted(
+        str(row.get("skillId"))
+        for row in resume.get("evidence", [])
+        if isinstance(row, dict) and row.get("status") == "present" and row.get("skillId")
+    )
+    return f"{resume.get('analyzedAt', '')}:{','.join(present)}"
+
+
 def build_roadmap(
     *,
     role_id: str,
@@ -78,6 +89,7 @@ def build_roadmap(
             raise ApiError(422, "invalid_timeline", "The target horizon must be between 1 and 260 weeks.")
 
     resume = state.get("resume") or {}
+    evidence_key = _evidence_key(resume)
     present = {
         row.get("skillId") for row in resume.get("evidence", [])
         if row.get("status") == "present" and row.get("skillId") in SKILLS
@@ -206,6 +218,7 @@ def build_roadmap(
         "planId": str(plan_id), "roleId": role_id, "roleTitle": role["title"], "version": version,
         "status": "draft", "weeklyHours": weekly_hours, "targetDate": target_date.isoformat() if target_date else None,
         "targetWeeks": target_weeks, "availableWeeks": available_weeks, "availableHours": available_hours,
+        "evidenceKey": evidence_key,
         "estimatedWeeks": estimated_weeks, "totalEffortMinMinutes": total_min,
         "totalEffortMaxMinutes": total_max, "fitStatus": fit_status, "fitMessage": fit_message,
         "catalogVersion": CATALOG_VERSION, "generationMode": generation_mode, "modelId": model_id,

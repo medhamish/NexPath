@@ -23,14 +23,36 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
-def issue_session(db: Session) -> tuple[str, UUID]:
+def _expiry_for(user_id: UUID | None) -> datetime:
+    days = 365 if user_id is not None else 90
+    return datetime.now(timezone.utc) + timedelta(days=days)
+
+
+def issue_session(db: Session, *, user_id: UUID | None = None, commit: bool = True) -> tuple[str, UUID]:
     token = secrets.token_hex(32)
     now = datetime.now(timezone.utc)
-    record = AnonymousSession(token_hash=hash_token(token), created_at=now, expires_at=now + timedelta(days=90))
+    record = AnonymousSession(
+        token_hash=hash_token(token), user_id=user_id, created_at=now, expires_at=_expiry_for(user_id)
+    )
     db.add(record)
-    db.commit()
-    db.refresh(record)
+    if commit:
+        db.commit()
+        db.refresh(record)
+    else:
+        db.flush()
     return token, record.id
+
+
+def rotate_session_token(db: Session, record: AnonymousSession, *, commit: bool = True) -> str:
+    token = secrets.token_hex(32)
+    record.token_hash = hash_token(token)
+    record.expires_at = _expiry_for(record.user_id)
+    if commit:
+        db.commit()
+        db.refresh(record)
+    else:
+        db.flush()
+    return token
 
 
 def current_session(

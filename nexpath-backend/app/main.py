@@ -13,9 +13,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request as UrlRequest, urlopen
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, File, Path as PathParam, Query, Request, UploadFile, status
+from fastapi import Depends, FastAPI, File, Header, Path as PathParam, Query, Request, UploadFile, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -26,12 +26,26 @@ from app.config import cors_origins
 from app.catalog import compare_skills, list_catalog, resolve_role
 from app.database import get_db
 from app.errors import ApiError
-from app.interviews import create_interview, delete_interview, exported_interviews, get_interview, list_interviews, submit_answer
-from app.models import AnonymousSession, RoadmapPlanRecord
-from app.mentor_service import clear_mentor_conversation, model_status, send_mentor_message
+from app.auth import authenticate_account, expire_session, register_account, user_view
+from app.interviews import (
+    create_interview, delete_interview, exported_interviews, get_interview,
+    list_interviews, stream_submit_answer, submit_answer,
+)
+from app.models import AnonymousSession, RoadmapPlanRecord, User
+from app.mentor_service import (
+    clear_mentor_conversation,
+    mentor_message_stream,
+    model_status,
+    send_mentor_message,
+)
 from app.roadmaps import accept_roadmap, current_roadmap, edit_roadmap_step, generate_roadmap, roadmap_history, set_step_completion
 from app.schemas import (
     ApiErrorResponse,
+    AuthLoginRequest,
+    AuthMeResponse,
+    AuthRegisterRequest,
+    AuthResponse,
+    AuthUser,
     CatalogResponse,
     MentorRequest,
     MentorResponse,
@@ -281,6 +295,69 @@ def create_session(db: DBSession) -> SessionCreateResponse:
     return SessionCreateResponse(token=token, sessionId=session_id)
 
 
+@app.post(
+    "/api/v1/auth/register",
+    status_code=status.HTTP_201_CREATED,
+    response_model=AuthResponse,
+    responses={401: {"model": ApiErrorResponse}, 409: {"model": ApiErrorResponse}, 422: {"model": ApiErrorResponse}},
+    tags=["Session"],
+    summary="Create an account and persist the learner workspace",
+    description="An existing anonymous bearer session, when supplied, is claimed so resume and feature data carry over.",
+)
+def register(
+    payload: AuthRegisterRequest,
+    db: DBSession,
+    authorization: Annotated[str | None, Header()] = None,
+) -> AuthResponse:
+    guest = None
+    if authorization:
+        guest = current_session(authorization=authorization, db=db)
+        if guest.user_id is not None:
+            raise ApiError(409, "already_authenticated", "You are already signed in. Sign out first to create another account.")
+    user, session, token = register_account(
+        db, name=payload.name, email=payload.email, password=payload.password, guest_session=guest
+    )
+    return AuthResponse(token=token, sessionId=session.id, user=AuthUser.model_validate(user_view(user)))
+
+
+@app.post(
+    "/api/v1/auth/login",
+    response_model=AuthResponse,
+    responses={401: {"model": ApiErrorResponse}, 422: {"model": ApiErrorResponse}},
+    tags=["Session"],
+    summary="Sign in to an existing account",
+)
+def login(payload: AuthLoginRequest, db: DBSession) -> AuthResponse:
+    user, session, token = authenticate_account(db, email=payload.email, password=payload.password)
+    return AuthResponse(token=token, sessionId=session.id, user=AuthUser.model_validate(user_view(user)))
+
+
+@app.get(
+    "/api/v1/auth/me",
+    response_model=AuthMeResponse,
+    responses={401: {"model": ApiErrorResponse}},
+    tags=["Session"],
+    summary="Read the account attached to the current session",
+)
+def auth_me(session: CurrentSession, db: DBSession) -> AuthMeResponse:
+    if session.user_id is None:
+        return AuthMeResponse(user=None)
+    user = db.get(User, session.user_id)
+    return AuthMeResponse(user=AuthUser.model_validate(user_view(user)) if user else None)
+
+
+@app.post(
+    "/api/v1/auth/logout",
+    response_model=StateDeleteResponse,
+    responses={401: {"model": ApiErrorResponse}},
+    tags=["Session"],
+    summary="Sign out and invalidate the current bearer token",
+)
+def logout(session: CurrentSession, db: DBSession) -> StateDeleteResponse:
+    expire_session(db, session)
+    return StateDeleteResponse()
+
+
 @app.get(
     "/api/v1/roles",
     response_model=CatalogResponse,
@@ -306,11 +383,14 @@ def get_role_resolution(query: Annotated[str, Query(max_length=120)] = "") -> di
     response_model=ResumeAnalysis,
     responses={401: {"model": ApiErrorResponse}, 413: {"model": ApiErrorResponse}, 415: {"model": ApiErrorResponse}, 422: {"model": ApiErrorResponse}},
     tags=["Analysis"],
-    summary="Extract a transient resume summary and skill evidence",
-    description="The uploaded document is processed in memory. Raw resume text and the original file are not stored or sent to a model.",
+    summary="Extract and save a normalized resume summary and skill evidence",
+    description="The uploaded document is processed in memory. Raw resume text and the original file are not stored or sent to a model. The normalized summary is saved to the learner session for other features.",
 )
-async def analyze_resume(_session: CurrentSession, resume: UploadFile = File(...)) -> dict[str, object]:
-    return await analyze_upload(resume)
+async def analyze_resume(session: CurrentSession, db: DBSession, resume: UploadFile = File(...)) -> dict[str, object]:
+    analysis = await analyze_upload(resume)
+    saved = write_state(db, session.id, StateKey.RESUME, analysis)
+    write_state(db, session.id, StateKey.MATCH, None)
+    return saved
 
 
 @app.post(
@@ -436,10 +516,25 @@ def get_mentor_status(_session: CurrentSession) -> MentorStatus:
     response_model=MentorResponse,
     responses={401: {"model": ApiErrorResponse}, 422: {"model": ApiErrorResponse}, 429: {"model": ApiErrorResponse}, 502: {"model": ApiErrorResponse}, 503: {"model": ApiErrorResponse}, 504: {"model": ApiErrorResponse}},
     tags=["Mentor"],
-    summary="Send a bounded mentor message with learner-selected context",
+    summary="Send a bounded mentor message with saved learner context",
 )
 def post_mentor_message(payload: MentorRequest, session: CurrentSession, db: DBSession) -> MentorResponse:
     return send_mentor_message(db, session.id, payload)
+
+
+@app.post(
+    "/api/v1/mentor/messages/stream",
+    responses={401: {"model": ApiErrorResponse}, 422: {"model": ApiErrorResponse}, 429: {"model": ApiErrorResponse}, 502: {"model": ApiErrorResponse}, 503: {"model": ApiErrorResponse}, 504: {"model": ApiErrorResponse}},
+    tags=["Mentor"],
+    summary="Stream a bounded mentor reply as NDJSON deltas",
+)
+def post_mentor_message_stream(payload: MentorRequest, session: CurrentSession, db: DBSession) -> StreamingResponse:
+    events = mentor_message_stream(db, session.id, payload)
+    return StreamingResponse(
+        events,
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.delete(
@@ -569,6 +664,19 @@ def post_interview_answer(
     return submit_answer(db, session.id, interview_id, payload)
 
 
+@app.post("/api/v1/interviews/{interview_id}/answers/stream", tags=["Interviews"],
+          summary="Submit one answer and stream the next question before feedback finishes")
+def post_interview_answer_stream(
+    interview_id: UUID, payload: InterviewAnswerRequest, session: CurrentSession, db: DBSession
+) -> StreamingResponse:
+    events = stream_submit_answer(db, session.id, interview_id, payload)
+    return StreamingResponse(
+        events,
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @app.delete("/api/v1/interviews/{interview_id}", response_model=StateDeleteResponse,
             tags=["Interviews"], summary="Delete a mock interview and its answers")
 def remove_interview(interview_id: UUID, session: CurrentSession, db: DBSession) -> StateDeleteResponse:
@@ -610,11 +718,14 @@ def transcribe_speech(_session: CurrentSession, audio: UploadFile = File(...)) -
     data = audio.file.read(MAX_VOICE_AUDIO_BYTES + 1)
     if not data or len(data) > MAX_VOICE_AUDIO_BYTES:
         raise ApiError(413, "audio_too_large", "Audio must be between 1 byte and 15 MB.")
-    content_type = audio.content_type or ""
+    content_type = (audio.content_type or "").split(";", 1)[0].strip().lower()
     if not content_type.startswith("audio/"):
         raise ApiError(415, "invalid_audio_type", "Upload a microphone recording in a supported audio format.")
     boundary = "nexpathvoiceboundary"
-    filename = "answer.webm" if content_type == "audio/webm" else "answer.audio"
+    filename = {
+        "audio/webm": "answer.webm", "audio/ogg": "answer.ogg", "audio/mp4": "answer.mp4",
+        "audio/wav": "answer.wav", "audio/x-wav": "answer.wav", "audio/mpeg": "answer.mp3",
+    }.get(content_type, "answer.audio")
     header = (
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"{filename}\"\r\n"
         f"Content-Type: {content_type}\r\n\r\n"
@@ -644,7 +755,10 @@ def synthesize_speech(_session: CurrentSession, payload: SpeechText) -> Response
 @app.get("/", include_in_schema=False)
 @app.get("/nexpath.html", include_in_schema=False)
 def canonical_frontend() -> FileResponse:
-    return FileResponse(PROJECT_ROOT / "nexpath.html", media_type="text/html")
+    return FileResponse(
+        PROJECT_ROOT / "nexpath.html", media_type="text/html",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.get("/index.html", include_in_schema=False)

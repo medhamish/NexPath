@@ -11,7 +11,10 @@ from sqlalchemy.orm import Session
 from app.errors import ApiError
 from app.catalog import ROLES, SKILLS, resolve_skill
 from app.models import AppState, CalendarTaskRecord, InterviewRecord, RoadmapPlanRecord, RoadmapStepRecord
-from app.schemas import CalendarTask, MentorMessage, PrototypeSkillMatch, ResumeAnalysis, SkillEvidence, SkillMatch, StateKey, StudentProfile
+from app.schemas import (
+    CalendarTask, MentorMessage, PrototypeSkillMatch, ResumeAnalysis, RoadmapPreferences,
+    SkillEvidence, SkillMatch, StateKey, StudentProfile,
+)
 
 
 def validate_value(key: StateKey, value: Any) -> Any:
@@ -20,6 +23,22 @@ def validate_value(key: StateKey, value: Any) -> Any:
             return StudentProfile.model_validate(value).model_dump(mode="json", exclude_none=True)
         except ValidationError as exc:
             raise ApiError(422, "invalid_state", "Profile data is invalid.", [
+                {"path": ".".join(map(str, item["loc"])), "message": item["msg"]}
+                for item in exc.errors()
+            ]) from exc
+
+    if key == StateKey.ROADMAP_PREFS:
+        if value is None:
+            return None
+        try:
+            parsed = RoadmapPreferences.model_validate(value)
+            if parsed.roleId is not None and parsed.roleId not in ROLES:
+                raise ApiError(422, "invalid_state", "Roadmap preferences contain an unknown role ID.", [
+                    {"roleId": parsed.roleId}
+                ])
+            return parsed.model_dump(mode="json", exclude_unset=True)
+        except ValidationError as exc:
+            raise ApiError(422, "invalid_state", "Roadmap preferences are invalid.", [
                 {"path": ".".join(map(str, item["loc"])), "message": item["msg"]}
                 for item in exc.errors()
             ]) from exc
