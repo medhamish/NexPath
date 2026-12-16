@@ -1967,7 +1967,7 @@ NexPath.calendar = (() => {
   const ALL = [...NAV.workspace, ...NAV.prefs];
   const ACT_ICON = { resume: 'file-up', analysis: 'file-check', profile: 'user-round-pen', goal: 'target' };
 
-  const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+  const greeting = () => { const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', hourCycle: 'h23' }).format(new Date())); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
   const accountName = () => String(NexPath.api.user?.name || '').trim();
   const displayName = () => {
     const profileName = String(P.get().name || '').trim();
