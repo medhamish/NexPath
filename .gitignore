@@ -8,3 +8,6 @@ __pycache__/
 *.py[cod]
 nexpath-backend/.env
 nexpath-backend/.ruff_cache/
+.neon
+node_modules/
+.env.local
