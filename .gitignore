@@ -11,3 +11,6 @@ nexpath-backend/.ruff_cache/
 .neon
 node_modules/
 .env.local
+
+cloudflared.exe
+cloudflared*.exe
